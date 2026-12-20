@@ -17,3 +17,10 @@ def test_remove_metadados_png():
 def test_ruido_mantem_qualidade():
     _, rel = processar(imagem_com_metadados(), ["metadados", "ruido_camera"])
     assert rel["qualidade"]["ssim"] > 0.8
+
+def test_detector_marca_dwt():
+    from semrastro import detectores as D
+    import numpy as np
+    rng = np.random.default_rng(0)
+    img = Image.fromarray(rng.integers(0, 255, (256, 256, 3), dtype=np.uint8))
+    assert D.marca_dwt(D.inserir_marca_dwt(img))["marca_presente"]
