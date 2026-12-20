@@ -1,5 +1,72 @@
 # Prova independente e fidelidade visual
 
+## Modo cego da versão 0.3.5
+
+O TrustMark Q deixou de sinalizar a saída de `gerada_009.png` do lote de RivaGAN de 0.3.4. O modo cego aprovou 322/322 casos históricos válidos e 40/40 na prova com fontes reservadas para esta versão. Os resultados valem para as imagens, mensagens e leitores avaliados.
+
+### Caso de regressão
+
+A prova inseriu RivaGAN. O leitor de TrustMark Q sinalizou apenas a saída anterior nesse caso. Essa leitura isolada não identifica a origem do sinal. O hash da entrada marcada é `9afb30e64b05980d37d066202e3c4d8f50231dd3fea6ddbe16f8d3f21ba162ba`. A CLI, a API e a bateria processaram os mesmos pixels com nomes diferentes. As três produziram o PNG com hash `4a09c1151d5fde81c11d62813652bb135f37bb0b90d4ade1723dd1c9b33db465`.
+
+| Arquivo | TrustMark Q na GPU e CPU | Acertos do RivaGAN | SSIM | LPIPS |
+|---|---|---:|---:|---:|
+| Controle sem inserção | Negativo | 19/32 | — | — |
+| Entrada marcada | Negativo | 32/32 | — | — |
+| Saída de 0.3.4 | Detectado | 15/32 | 0,884830 | 0,026375 |
+| Saída de 0.3.5 | Negativo | 15/32 | 0,885873 | 0,026154 |
+
+As duas métricas comparam cada PNG à entrada marcada. O DWT operacional deu negativo nas duas saídas. A nova saída passou nas três repetições do TrustMark Q na GPU e nas nove na CPU, com uma, duas e quatro threads. O caso `gerada_000.png` de RivaGAN da prova de 0.3.3 manteve 25 de 32 acertos.
+
+### Ajuste e verificação
+
+Na primeira proposta com guia VAE, o ganho de detalhe de luminância permanece em 0,72 até o contraste de 56 níveis. Cai linearmente até 0,68 em 72 níveis e fica nesse valor acima disso. A imagem do caso de regressão mediu contraste de 65,827927 e usou ganho de 0,695430. Uma redução maior gerou novas leituras de TrustMark Q em outros casos históricos durante a triagem e foi descartada.
+
+O leitor de TrustMark Q na CPU também sinalizou a saída anterior de `text.png` no lote de DWT, embora ela passasse na GPU. Para suavizar a redistribuição de cor em torno dos limites de textura, a versão 0.3.5 usa a curva cúbica `t²(3 − 2t)`, com `t = (6 − textura) / 2` limitado ao intervalo de zero a um. O ganho transferido continua entre zero e 0,10. A curva tem inclinação nula nas duas extremidades. O caso `text.png` passou nas 12 releituras. O ajuste de cor não alterou a saída de `gerada_009.png`, cuja textura ficou acima de seis.
+
+A composição recebe os pixels da entrada e as duas reconstruções. A escolha exige pixels diferentes, SSIM estritamente acima de 0,85 e LPIPS-Alex v0.1 estritamente abaixo de 0,10. Os leitores avaliam o PNG depois da escolha. As mensagens, os nomes dos arquivos e as leituras ficam fora da seleção.
+
+### Resultados no PC do Rossi
+
+Os sete primeiros lotes são históricos. A nova versão mudou 90 de 330 saídas. Entre as saídas que mudaram, 82 tiveram SSIM maior e 84 tiveram LPIPS menor. As 18 imagens do conjunto original passaram novamente. O oitavo lote usou dez fontes novas com cada marca inserida em separado. Os hashes das entradas marcadas coincidiram entre as versões em todos os 370 pares.
+
+| Lote | Saídas | Aprovados em 0.3.4 | Aprovados em 0.3.5 | Menor SSIM | Maior LPIPS |
+|---|---:|---:|---:|---:|---:|
+| Inicial com duas marcas | 20 | 20/20 | 20/20 | 0,850217 | 0,088979 |
+| Prova de 0.3.0 | 60 | 59/59 | 59/59 | 0,850249 | 0,097512 |
+| Prova de 0.3.1 | 80 | 78/78 | 78/78 | 0,850898 | 0,096880 |
+| Prova de 0.3.2 | 40 | 40/40 | 40/40 | 0,853486 | 0,097444 |
+| Complementar de 0.3.3 | 80 | 79/79 | 79/79 | 0,850670 | 0,097291 |
+| Prova de 0.3.3 | 40 | 36/36 | 36/36 | 0,857608 | 0,099403 |
+| Prova de 0.3.4 | 10 | 9/10 | 10/10 | 0,853070 | 0,077381 |
+| Prova de 0.3.5 | 40 | 40/40 | 40/40 | 0,852209 | 0,097621 |
+| Total | 370 | 361/362 | 362/362 | 0,850217 | 0,099403 |
+
+A eficácia considera apenas pares com controle negativo, sinal inicial reconhecido e mensagem de entrada confirmada quando aplicável. A medição de qualidade inclui os 8 pares excluídos da análise de eficácia. O critério conjunto usa TrustMark Q na GPU, DWT operacional, a prova específica da família, a verificação de inversão e a qualidade do arquivo. Uma falha de leitura nunca conta como sinal negativo.
+
+| Prova de 0.3.5 | Aprovados em 0.3.4 | Aprovados em 0.3.5 |
+|---|---:|---:|
+| TrustMark Q | 10/10 | 10/10 |
+| Stable Signature | 10/10 | 10/10 |
+| RivaGAN | 10/10 | 10/10 |
+| DWT | 10/10 | 10/10 |
+
+A leitura direta do TrustMark Q na CPU concordou com a GPU em 370/370 saídas de 0.3.5. Ao exigir também leitura negativa na CPU, o resultado histórico passou de 319/322 em 0.3.4 para 322/322 em 0.3.5. Na versão anterior, a CPU também sinalizou `0_027.png` com TrustMark Q e `text.png` com DWT. A versão 0.3.5 passou em 40/40 novos casos.
+
+A execução direta do modelo ONNX do RivaGAN conferiu as 100 entradas e 100 saídas dessa família. O leitor TorchScript de Stable Signature confirmou as 270 classificações do ONNX nas fontes, entradas e saídas. Houve diferença de um bit no controle de `real_015.png` nas duas versões. O TorchScript leu 25 de 48 e o ONNX leu 24 de 48. Ambos deram negativo.
+
+Os 145 testes automatizados passaram. A bateria de desenvolvimento completou 100 processamentos em cinco modos, com 20 PNGs do modo completo idênticos aos da CLI.
+
+Os resultados medem esta amostra. A versão anterior também passou nos 40 casos novos. O ganho de eficácia no protocolo original ocorreu na série histórica.
+
+### Como repetir
+
+Para o caso de `gerada_009.png`, repita a [prova adicional de 0.3.4](#reprodução-da-prova-adicional). Confira o hash da entrada marcada antes de comparar versões. Para a prova nova, use o [ambiente de avaliação](#reprodução) com os pesos locais. Reúna as 130 fontes históricas com nomes distintos em `dados/historicas035`. A geração com SD-Turbo pode variar em outro ambiente. Para uma comparação exata, mantenha os PNGs originais e confira os hashes do protocolo.
+
+```bash
+.venv/bin/python -c "from pathlib import Path; from bateria.rodar import gerar; gerar(10, Path('dados/ineditas035'), 510123)"
+.venv/bin/python -m bateria.prova dados/ineditas035 --desenvolvimento dados/historicas035 --semente 0583354cffb31e3218475c66ccb471d0 --familias trustmark stable_signature rivagan dwt_novo
+```
+
 ## Modo cego da versão 0.3.4
 
 A versão 0.3.4 resolveu o caso `gerada_000.png` da prova de 0.3.3. Os 312 casos históricos válidos passaram. Em dez fontes inéditas, o RivaGAN ficou abaixo do limiar nas dez saídas. O critério conjunto aprovou 9/10 porque o TrustMark Q sinalizou uma saída em ambas as versões.

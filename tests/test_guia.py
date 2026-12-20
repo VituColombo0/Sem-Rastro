@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from semrastro import detectores
-from semrastro.composicao import _textura, propostas
+from semrastro.composicao import _perfis_guiados, _textura, propostas
 from semrastro.pipeline import COMPLETO, executar
 from semrastro.plugins import Resultado
 from semrastro.plugins.garantido import Cego
@@ -148,3 +148,60 @@ def test_cor_suave_reprovada_recupera_opcao_anterior(completo_simulado):
     assert resultado.relatorio["indice_selecionado"] == 1
     assert [t["ganho_cor"] for t in resultado.relatorio["tentativas"]] == [1.1, 1.0]
     assert resultado.relatorio["perfil"]["limite_cor"] == 22
+
+
+@pytest.mark.parametrize(
+    "contraste,ganho", [(32, 0.72), (56, 0.72), (64, 0.70), (72, 0.68), (112, 0.68)]
+)
+def test_alto_contraste_reduz_so_o_detalhe_do_primeiro_perfil(contraste, ganho):
+    foto = Image.new("RGB", (64, 64), (128 - contraste,) * 3)
+    for inicio in (16, 48):
+        foto.paste((128 + contraste,) * 3, (inicio, 0, inicio + 16, 64))
+    guia = foto.copy()
+    guia.putpixel((16, 32), (128 - contraste + 80,) * 3)
+    opcoes = propostas(foto, guia, guia)
+    _, primeiro = next(opcoes)
+    _, segundo = next(opcoes)
+    assert primeiro["ganho_detalhe"] == pytest.approx(ganho)
+    assert primeiro["ganho_tons"] == pytest.approx(0.85)
+    assert primeiro["ganho_cor"] == 1.0
+    assert segundo["limite_cor"] == 18
+    assert segundo["ganho_detalhe"] == 0.57
+
+
+def test_alto_contraste_em_gradiente_suave_conserva_as_duas_opcoes_de_cor():
+    rampa = np.tile(np.arange(256, dtype=np.uint8), (32, 1))
+    foto = Image.fromarray(rampa).convert("RGB")
+    guia = foto.copy()
+    guia.paste((132, 114, 130), (120, 0, 132, 32))
+    opcoes = propostas(foto, guia, guia)
+    _, suave = next(opcoes)
+    _, regular = next(opcoes)
+    assert suave["ganho_cor"] == 1.1 and regular["ganho_cor"] == 1.0
+    assert suave["ganho_detalhe"] == regular["ganho_detalhe"] == pytest.approx(0.68)
+
+
+def test_contraste_modera_desvio_da_borda_sem_mudar_entrada():
+    desvios = []
+    for contraste in (48, 80):
+        foto = Image.new("RGB", (96, 64), (128 - contraste,) * 3)
+        foto.paste((128 + contraste,) * 3, (48, 0, 96, 64))
+        original = foto.tobytes()
+        difusao = foto.copy()
+        difusao.putpixel((95, 63), (128,) * 3)
+        guia = foto.copy()
+        guia.putpixel((47, 32), (248 - contraste,) * 3)
+        imagem, _ = next(propostas(foto, difusao, guia))
+        desvios.append(imagem.getpixel((47, 32))[0] - (128 - contraste))
+        assert foto.tobytes() == original
+    assert 0 < desvios[1] < desvios[0]
+
+
+@pytest.mark.parametrize("textura,parcela", [(4.5, 0.084375), (5.5, 0.015625)])
+def test_transicao_cubica_conserva_a_soma_dos_ganhos_de_cor(textura, parcela):
+    perfis = _perfis_guiados(contraste=64, textura=textura)
+    suave, anterior = next(perfis), next(perfis)
+    assert suave[:3] == anterior[:3]
+    assert suave[3] == pytest.approx(anterior[3] + parcela)
+    assert suave[4] == pytest.approx(anterior[4] - parcela)
+    assert suave[5] == anterior[5]

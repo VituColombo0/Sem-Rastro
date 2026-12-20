@@ -89,12 +89,17 @@ def _textura(luma):
 
 
 def _perfis_guiados(contraste, textura):
-    # A intensidade dos tons depende do contraste global. A distribuição
-    # da correção de cor considera a variação local, em níveis de 8 bits.
-    transicao = min(1.0, max(0.0, (contraste - 16) / 8))
-    parcela = 0.10 * min(1.0, max(0.0, (6 - textura) / 2))
+    # Em cenas com alto contraste, transfira menos detalhe do guia para
+    # preservar as bordas da entrada. A cor ainda depende da textura local.
+    transicao_tons = min(1.0, max(0.0, (contraste - 16) / 8))
+    transicao_detalhe = min(1.0, max(0.0, (contraste - 56) / 16))
+    # Interpolação cúbica com derivada nula nos dois extremos. Assim,
+    # pequenas variações perto dos limiares afetam menos a correção de cor.
+    t = min(1.0, max(0.0, (6 - textura) / 2))
+    parcela = 0.10 * t * t * (3 - 2 * t)
     limite, alto, medio, cromatico, fino, amplo = _PERFIS_COM_GUIA[0]
-    medio = 1.0 - (1.0 - medio) * transicao
+    medio = 1.0 - (1.0 - medio) * transicao_tons
+    alto -= 0.04 * transicao_detalhe
     if parcela > 0:
         # Reforce a cor suave sem aumentar a soma dos ganhos de cor.
         yield limite, alto, medio, cromatico + parcela, fino - parcela, amplo
