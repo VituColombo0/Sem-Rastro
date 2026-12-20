@@ -12,7 +12,7 @@ from .regeneracao import Regeneracao
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.1"
+    versao = "0.3.2"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],
@@ -29,15 +29,16 @@ class Cego(Plugin):
             **{k: self.params[k] for k in ("modelo", "forca", "semente")}
         )
 
+        self.regenerador.com_guia = True
+
     def aplicar(self, img):
-        # Uma inferência. A composição usa exclusivamente a referência marcada e
-        # sua reconstrução, sem qualquer consulta a detectores ou ao arquivo-fonte.
+        # Uma difusão e um guia opcional do mesmo VAE, sem leitura de marcas.
         rgb = img.convert("RGB")
         etapa = self.regenerador.aplicar(rgb)
         reconstruida = etapa.imagem.convert("RGB")
         tentativas = []
         selecionada = None
-        for proposta, perfil in propostas(rgb, reconstruida):
+        for proposta, perfil in propostas(rgb, reconstruida, etapa.guia):
             if "A" in img.getbands():
                 proposta.putalpha(img.getchannel("A"))
             q = qualidade(img, proposta)
@@ -65,6 +66,7 @@ class Cego(Plugin):
             imagem,
             {
                 "regeneracao": etapa.relatorio,
+                "guia_vae": etapa.guia is not None,
                 "tentativas": tentativas,
                 "indice_selecionado": indice,
                 "perfil": perfil,

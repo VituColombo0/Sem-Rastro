@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.3.1 usa composição multiescala e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
+> Protótipo do hackathon entre universidades. A versão 0.3.2 usa composição multiescala e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
 
 > [!CAUTION]
 > Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
@@ -37,7 +37,7 @@ flowchart LR
     F --> G[PNG e relatório]
 ```
 
-No modo completo, o plugin ajusta cor e luminosidade separadamente. Seleciona a primeira proposta com mudança de pixels, SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
+No modo completo com SD-Turbo, o plugin combina uma regeneração por difusão e uma reconstrução determinística pelo autoencoder do modelo. Ajusta cor e luminosidade separadamente. Seleciona a primeira proposta com mudança de pixels, SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
 
 ## Requisitos
 
@@ -81,10 +81,10 @@ Para regenerar e medir a distância perceptual, use o modo completo.
 .venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
 ```
 
-Exemplo de resultado abreviado da versão 0.3.1.
+Exemplo de resultado abreviado da versão 0.3.2.
 
 ```text
-gerada_00.png -> gerada_00.png | SSIM 0.9360 | LPIPS 0.0522 | processado_sem_confirmacao
+gerada_00.png -> gerada_00.png | SSIM 0.9572 | LPIPS 0.0234 | processado_sem_confirmacao
 ```
 
 O arquivo `relatorio.json` registra cada item. Confira também `resumo.json`. O estado `processado_sem_confirmacao` indica que os leitores disponíveis não sinalizaram a saída. A imagem pode conter marcas fora do alcance desses leitores.
@@ -113,16 +113,16 @@ Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são
 .venv/bin/python -m pytest -q -W error -p no:cacheprovider
 ```
 
-A suíte passou em 113 casos. Os testes de contrato simulam os modelos. As provas em GPU usam modelos reais e salvam parâmetros, medições e hashes em `dados/execucoes/`.
+A suíte passou em 119 casos. Os testes de contrato simulam os modelos. As provas em GPU usam modelos reais e salvam parâmetros, medições e hashes em `dados/execucoes/`.
 
-| Prova de 20 fontes reservadas | Casos válidos | Aprovados em 0.3.0 | Aprovados em 0.3.1 |
-|---|---:|---:|---:|
-| RivaGAN | 19 | 6 | 18 |
-| Stable Signature | 19 | 6 | 17 |
-| TrustMark Q | 20 | 9 | 20 |
-| DWT com mensagens novas | 20 | 17 | 19 |
+| Prova com dez fontes reservadas | Aprovados em 0.3.1 | Aprovados em 0.3.2 |
+|---|---:|---:|
+| RivaGAN | 9/10 | 10/10 |
+| Stable Signature | 8/10 | 9/10 |
+| TrustMark Q | 10/10 | 10/10 |
+| DWT com mensagens novas | 10/10 | 10/10 |
 
-As 80 saídas da versão 0.3.1 cumpriram as duas metas de qualidade em relação à entrada marcada. Dois casos foram excluídos por sinal inicial insuficiente. Dos 78 válidos, 74 cumpriram todos os critérios. Em um lote histórico separado com TrustMark e DWT juntos, o total passou de 7 para 17 aprovações em 18 casos. Consulte o [protocolo, as pendências e as limitações](docs/avaliacao.md).
+A versão 0.3.2 aprovou 39 dos 40 casos da prova nova. O leitor TrustMark sinalizou uma saída do grupo Stable Signature. Os 157 casos históricos válidos usados no ajuste passaram, incluindo as 18 imagens com duas marcas. Nas 200 saídas, o menor SSIM foi 0,850090 e o maior LPIPS foi 0,098959 em relação à entrada marcada. Consulte o [protocolo, as pendências e as limitações](docs/avaliacao.md).
 
 ## Estrutura do projeto
 

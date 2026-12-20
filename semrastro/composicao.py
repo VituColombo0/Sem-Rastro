@@ -25,7 +25,7 @@ def _suavizar(x, sigma):
 def _bandas(delta):
     # Luminância em RGB codificado. As diferenças em ponto flutuante são
     # assinadas, sem quantização nem estouro nas regiões próximas de preto.
-    lum = delta[..., :1] * 0.299 + delta[..., 1:2] * 0.587 + delta[..., 2:] * 0.114
+    lum = _luma(delta)
     cor = delta - lum
     detalhe = lum - _suavizar(lum, 1.5)
     tons = _suavizar(lum, 2.5) - 0.8 * _suavizar(lum, 10)
@@ -44,10 +44,70 @@ def _aplicar(entrada, original, ajuste):
     return ImageChops.add(entrada, mapa, offset=-128)
 
 
-def propostas(entrada, regenerada):
+# Limite RGB, ganho de detalhe, ganho de tons, cor, detalhe de cor e
+# compensação da deriva cromática. Os últimos perfis priorizam áreas lisas.
+_PERFIS_COM_GUIA = (
+    (22, 0.76, 1.00, 1.00, 1.90, 0.32),
+    (18, 0.57, 1.00, 1.02, 1.96, 0.36),
+    (14, 0.36, 1.00, 1.05, 2.00, 0.40),
+    (11, 0.27, 0.98, 1.10, 2.00, 0.40),
+    (9, 0.15, 0.70, 1.10, 1.90, 0.50),
+    (8, 0.10, 0.49, 1.30, 1.50, 0.60),
+    (7, 0.08, 0.43, 1.34, 1.50, 0.62),
+    (5, 0.04, 0.30, 1.30, 1.50, 0.60),
+    (3, 0.02, 0.20, 1.20, 1.50, 0.60),
+    (1, 0.01, 0.07, 1.00, 1.00, 0.50),
+)
+
+_ESCALA, _TETO, _GANHO = 3.05, 8.75, 1.55
+
+
+def _luma(d):
+    return d[..., :1] * 0.299 + d[..., 1:2] * 0.587 + d[..., 2:] * 0.114
+
+
+def _bandas_guiadas(delta, referencia):
+    # A difusão fornece a variação de tons. Os detalhes vêm da passagem
+    # determinística pelo VAE, que dispensa a injeção de ruído no latente.
+    luma = _luma(delta)
+    luz_guia = _luma(referencia)
+    tons = _suavizar(luma, _ESCALA) - 0.8 * _suavizar(luma, 4 * _ESCALA)
+    tons = _TETO * np.tanh(tons * (_GANHO / _TETO))
+    detalhe = luz_guia - _suavizar(luz_guia, 1.6)
+    cor = ((delta - luma) + (referencia - luz_guia)) * 0.5
+    return tons, detalhe, cor, cor - _suavizar(cor, 0.7), _suavizar(cor, 4)
+
+
+def _guiadas(entrada, original, delta, guia):
+    tamanho = (original.shape[1], original.shape[0])
+    if guia.size != tamanho:
+        guia = guia.resize(tamanho, Image.Resampling.LANCZOS)
+    referencia = np.asarray(guia, dtype=np.float32) - original
+    tons, detalhe, cor, alta, baixa = _bandas_guiadas(delta, referencia)
+    for limite, alto, medio, cromatico, fino, amplo in _PERFIS_COM_GUIA:
+        ajuste_cor = cor * cromatico + alta * fino - baixa * amplo
+        ajuste = np.clip(ajuste_cor, -limite, limite) + detalhe * alto + tons * medio
+        yield (
+            _aplicar(entrada, original, ajuste),
+            {
+                "metodo": "multiescala_vae",
+                "limite_cor": limite,
+                "ganho_detalhe": alto,
+                "ganho_tons": medio,
+                "ganho_cor": cromatico,
+                "ganho_cor_fina": fino,
+                "compensacao_cor": amplo,
+                "tamanho_trabalho": list(tamanho),
+            },
+        )
+
+
+def propostas(entrada, regenerada, guia=None):
     """Gera alternativas em ordem fixa. Não recebe leitores ou mensagens."""
     if entrada.size != regenerada.size or entrada.mode != "RGB" or regenerada.mode != "RGB":
         raise ValueError("A composição exige duas imagens RGB das mesmas dimensões")
+    if guia is not None and (guia.size != entrada.size or guia.mode != "RGB"):
+        raise ValueError("O guia precisa ter o modo RGB e as dimensões da entrada")
     ref = entrada
     if max(entrada.size) > 1024:
         ref = entrada.copy()
@@ -61,6 +121,9 @@ def propostas(entrada, regenerada):
             yield _aplicar(entrada, original, peso * delta), {"metodo": "uniforme", "peso": peso}
         return
 
+    if guia is not None:
+        yield from _guiadas(entrada, original, delta, guia)
+        return
     cor, detalhe, tons = _bandas(delta)
     for limite, alto, medio in _PERFIS:
         ajuste = np.clip(cor, -limite, limite) + medio * tons + alto * detalhe

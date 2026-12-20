@@ -1,5 +1,49 @@
 # Prova independente e fidelidade visual
 
+## Modo cego da versão 0.3.2
+
+A versão 0.3.2 resolveu as dez pendências anteriores. Os 157 casos históricos válidos passaram. **A prova nova teve 39 aprovações em 40 casos**. O único resultado pendente foi uma detecção de TrustMark Q na saída de uma imagem de teste com Stable Signature.
+
+### Implementação
+
+Com SD-Turbo, o modo completo obtém duas referências a partir da mesma entrada. A difusão fornece as variações de luminosidade. Uma passagem determinística pelo autoencoder variacional (VAE) do modelo fornece detalhes, sem nova amostragem de ruído. A composição combina a informação de cor das duas reconstruções e limita gradualmente as variações de tom. As duas etapas compartilham os pesos já instalados. A regeneração direta continua disponível sem o guia. Outros modelos cadastrados conservam a composição da versão 0.3.1.
+
+Apenas o SSIM, o LPIPS e a mudança efetiva de pixels determinam qual proposta será entregue. A ordem dos perfis é fixa e a mesma para todas as imagens. O processamento não recebe nomes, famílias ou chaves de teste. Os leitores operacionais recebem o PNG pronto e podem apontar pendências. O programa não faz outra tentativa com base no veredito.
+
+### Resultados no PC do Rossi
+
+| Lote | Saídas | Válidos | Aprovados em 0.3.1 | Aprovados em 0.3.2 | Menor SSIM | Maior LPIPS |
+|---|---:|---:|---:|---:|---:|---:|
+| Inicial com duas marcas | 20 | 20 | 19 | 20 | 0,850090 | 0,088979 |
+| Prova de 0.3.0 repetida | 60 | 59 | 54 | 59 | 0,850249 | 0,096829 |
+| Prova de 0.3.1 repetida | 80 | 78 | 74 | 78 | 0,850320 | 0,098959 |
+| Prova nova | 40 | 40 | 37 | 39 | 0,856348 | 0,097728 |
+
+Ajustamos os parâmetros globais comparando alternativas nos lotes históricos. Esses lotes medem regressão. A prova nova usou os índices 035 a 039 das duas classes do conjunto de referência, cinco fotos e cinco imagens de IA. Reservamos as dez fontes antes do ajuste, conferimos os hashes e mantivemos a configuração fixa ao processá-las. Cada fonte gerou quatro exemplos. Os 40 casos compartilham dez fontes. A família Stable Signature manteve o decodificador SD2 e a chave pública fixa das versões anteriores.
+
+| Prova nova | Aprovados em 0.3.1 | Aprovados em 0.3.2 | SSIM médio | LPIPS médio |
+|---|---:|---:|---:|---:|
+| TrustMark Q | 10/10 | 10/10 | 0,8953 | 0,0545 |
+| RivaGAN | 9/10 | 10/10 | 0,8692 | 0,0629 |
+| Stable Signature | 8/10 | 9/10 | 0,9001 | 0,0423 |
+| DWT com mensagens novas | 10/10 | 10/10 | 0,8765 | 0,0574 |
+
+- As 18 imagens originalmente pendentes fazem parte do primeiro lote. As 18 passaram. Em `real_003.png`, os leitores de TrustMark e DWT deram resultado negativo, com SSIM de 0,868267 e LPIPS de 0,074583.
+- A entrada `0_037.png` com Stable Signature passou em 0.3.1 e ficou pendente em 0.3.2. Os acertos caíram de 47 para 25 de 48 bits. O TrustMark sinalizou apenas a saída. A fonte sem inserção e a entrada marcada foram negativas nesse leitor. A saída teve SSIM de 0,933826 e LPIPS de 0,047637. Essa leitura isolada não comprova a origem do sinal.
+- Três entradas históricas não atingiram o limiar inicial e ficaram fora do cálculo de eficácia. Todas as 200 saídas atingiram SSIM acima de 0,85 e LPIPS abaixo de 0,10 contra a entrada marcada. O SSIM médio foi 0,882382 e o LPIPS médio foi 0,051666.
+- Reabrimos os PNGs e recalculamos as duas métricas. Os leitores ONNX e TorchScript concordaram nas 150 classificações de Stable Signature, com uma diferença de contagem em um controle. Nenhum caso válido sinalizou uma mensagem invertida.
+- Os 119 testes automatizados passaram. A bateria de desenvolvimento repetiu 100 processamentos em cinco modos. Os 20 resultados do modo completo coincidiram byte a byte com a CLI.
+
+### Reprodução da prova nova
+
+Use o ambiente e os pesos descritos na seção [Reprodução](#reprodução). Coloque apenas as dez fontes reservadas em `dados/ineditas` e as fontes de ajuste em `dados/ajuste`. A semente é combinada com o hash de cada arquivo, por isso os bytes originais são necessários para repetir as mensagens.
+
+```bash
+.venv/bin/python -m bateria.prova dados/ineditas --desenvolvimento dados/ajuste --semente 1ac9ae3286dc5a27884273929b4ae607 --familias trustmark stable_signature rivagan dwt_novo
+```
+
+Os resultados abaixo documentam as versões anteriores. Seus lotes passaram a integrar o ajuste da versão 0.3.2.
+
 ## Modo cego da versão 0.3.1
 
 O modo completo regenera a entrada uma vez. Em seguida, separa a diferença entre as duas imagens em cor, detalhes de luminância e variações mais amplas de luminosidade. Os oito perfis do módulo `semrastro/composicao.py` atenuam a correção em ordem fixa. A composição usa no máximo 1024 pixels no lado maior. Em arquivos maiores, o programa amplia apenas a correção e soma o resultado à entrada em resolução nativa.
@@ -41,7 +85,7 @@ RivaGAN continuou detectável em `1_026.png` e Stable Signature em `0_033.png` e
 
 A qualidade usa a entrada marcada como referência. A reconstrução usada para inserir Stable Signature também altera a fonte. Nessa família, a distância LPIPS média da saída à fonte sem a marca foi 0,1068 na prova nova. O resultado se aplica à reconstrução com o decodificador público e sua chave fixa, sem inferir eficácia para outras chaves.
 
-### Como repetir a prova mais recente
+### Como repetir a prova da versão 0.3.1
 
 Prepare os mesmos extras e modelos descritos abaixo. Para reproduzir as cargas, coloque os arquivos originais com os índices indicados em cada pasta e mantenha os bytes das fontes. Os nomes podem variar. O identificador usado pelo script é o SHA-256 do arquivo.
 

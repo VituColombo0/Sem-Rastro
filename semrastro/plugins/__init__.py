@@ -19,6 +19,7 @@ from PIL import Image
 class Resultado:
     imagem: Image.Image
     relatorio: dict = field(default_factory=dict)
+    guia: Image.Image | None = None  # uso interno, nunca serializado no relatório
 
 
 class Plugin:

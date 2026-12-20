@@ -29,9 +29,26 @@ def modelos():
     return {MODELO_BASE: REVISAO_BASE, **extras}
 
 
+def _reconstruir(vae, entrada, tamanho):
+    """Referência de detalhe do mesmo VAE, sem amostragem nem outra difusão."""
+    import numpy as np
+    import torch
+
+    with torch.inference_mode():
+        rgb = torch.from_numpy(np.array(entrada)).permute(2, 0, 1).unsqueeze(0)
+        x = rgb.to(vae.device, dtype=torch.float32).div_(127.5).sub_(1).to(vae.dtype)
+        latente = vae.encode(x).latent_dist.mode()
+        y = vae.decode(latente).sample.float()[0]
+        if not torch.isfinite(y).all():
+            raise ValueError("Reconstrução VAE com valores não finitos")
+        a = ((y + 1) * 127.5).round().clamp(0, 255).permute(1, 2, 0).byte().cpu().numpy()
+    return Image.fromarray(a).resize(tamanho, Image.Resampling.LANCZOS)
+
+
 @registrar
 class Regeneracao(Plugin):
     nome = "regeneracao"
+    com_guia = False
     requer = ("torch", "diffusers", "transformers", "accelerate")
     limites: ClassVar[dict] = {
         "forca": (0.01, 1),
@@ -89,6 +106,9 @@ class Regeneracao(Plugin):
             .images[0]
             .resize((w, h), Image.LANCZOS)
         )
+        guia = None
+        if self.com_guia and p["modelo"] == MODELO_BASE:
+            guia = _reconstruir(pipe.vae, x, (w, h))
         return Resultado(
             out,
             {
@@ -96,4 +116,5 @@ class Regeneracao(Plugin):
                 "revisao": self.revisao,
                 "passos_efetivos": max(p["passos"], int(1 / p["forca"]) + 1),
             },
+            guia=guia,
         )
