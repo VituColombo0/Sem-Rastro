@@ -82,11 +82,29 @@ Suba a API web (`GET /plugins`, `POST /limpar`):
 
 ## Testes
 
+Testes de unidade:
+
 ```bash
 .venv/bin/pytest -q
 ```
 
 Passou quando todos os testes aparecem como `passed`.
+
+Bateria de remoção (insere uma marca d'água invisível DWT-DCT-SVD em cada imagem, roda as combinações de etapas e mede):
+
+```bash
+.venv/bin/python bateria/rodar.py --gerar 10
+```
+
+Resultado com 10 imagens geradas por sd-turbo numa RTX 5070:
+
+| Etapas | Marca removida | SSIM | Segundos/imagem |
+|---|---|---|---|
+| metadados | 0% | 1,00 | 0,04 |
+| metadados + ruido_camera | 0% | 0,94 | 0,06 |
+| metadados + regeneracao | 100% | 0,72 | 0,6 (inclui carregar o modelo) |
+
+Para usar suas imagens, passe a pasta: `.venv/bin/python bateria/rodar.py dados/entrada`.
 
 ## Estrutura do projeto
 
@@ -97,9 +115,18 @@ semrastro/
 ├── pipeline.py    # roda as etapas e monta o relatório
 ├── cli.py         # linha de comando
 └── api.py         # API web (FastAPI)
-tests/             # bateria de testes
+tests/             # testes de unidade
+bateria/           # bateria de remoção com métricas
 dados/             # entrada e saída locais (fora do git)
 ```
+
+## Solução de problemas
+
+| Sintoma | Causa | Correção |
+|---|---|---|
+| `torch.OutOfMemoryError` na regeneração | Outro processo ocupa a GPU | Veja com `nvidia-smi` e espere liberar; o modelo precisa de ~3 GB |
+| Regeneração muito lenta | Rodando em CPU | Use uma máquina com GPU NVIDIA; metadados e ruído funcionam bem em CPU |
+| `metadados` não tira a marca d'água | Marca está nos pixels, não no arquivo | Inclua a etapa `regeneracao` |
 
 ## Roadmap
 
