@@ -19,7 +19,10 @@ Geradores de imagem deixam traços de três tipos: metadados (EXIF, XMP, C2PA, p
 - Remove metadados regravando apenas os pixels.
 - Aplica ruído de sensor, microrredimensionamento e recompressão JPEG.
 - Regenera a imagem por difusão em força baixa (extra `difusao`, precisa de GPU).
-- Mede a qualidade (SSIM e PSNR) e verifica se sobraram metadados.
+- Modo garantido: repete a regeneração com força maior até nenhum detector acusar.
+- Confere o arquivo final byte a byte (C2PA, EXIF, XMP, IPTC, texto PNG).
+- Aceita PNG, JPEG, WEBP, HEIC, TIFF, BMP e GIF e corrige a rotação da câmera.
+- Mede a qualidade (SSIM e PSNR) e detecta marcas DWT-DCT-SVD e TrustMark.
 - Processa pela linha de comando ou pela API web.
 
 ## Arquitetura
@@ -68,6 +71,12 @@ Limpe uma pasta de imagens (saída e `relatorio.json` vão para `dados/saida`):
 .venv/bin/semrastro dados/entrada dados/saida
 ```
 
+Modo garantido (regenera e confere com os detectores; se algum ainda acusar, aumenta a força):
+
+```bash
+.venv/bin/semrastro dados/entrada dados/saida --completo
+```
+
 Escolha as etapas:
 
 ```bash
@@ -96,13 +105,13 @@ Bateria de remoção (insere uma marca d'água invisível DWT-DCT-SVD em cada im
 .venv/bin/python bateria/rodar.py --gerar 10
 ```
 
-Resultado com 10 imagens geradas por sd-turbo numa RTX 5070:
+Resultado com 20 imagens (geradas por sd-turbo, de IA do dataset e fotos reais), cada uma com duas marcas d'água (DWT-DCT-SVD e TrustMark), numa RTX 5070:
 
-| Etapas | Marca removida | SSIM | Segundos/imagem |
-|---|---|---|---|
-| metadados | 0% | 1,00 | 0,04 |
-| metadados + ruido_camera | 0% | 0,94 | 0,06 |
-| metadados + regeneracao | 100% | 0,72 | 0,6 (inclui carregar o modelo) |
+| Etapas | Marca DWT removida | TrustMark removida | Arquivo final limpo | SSIM | Segundos/imagem |
+|---|---|---|---|---|---|
+| metadados | 0% | 0 de 20 | 20 de 20 | 1,00 | 0,3 |
+| metadados + ruido_camera | 10% | 0 de 20 | 20 de 20 | 0,95 | 0,4 |
+| garantido | 100% | 20 de 20 | 20 de 20 | 0,71 | 0,8 |
 
 Para usar suas imagens, passe a pasta: `.venv/bin/python bateria/rodar.py dados/entrada`.
 
