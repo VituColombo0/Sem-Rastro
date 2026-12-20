@@ -7,7 +7,7 @@ _PIPE = {}
 class Regeneracao(Plugin):
     nome = "regeneracao"
     versao = "0.1.0"
-    parametros = {"modelo": "stabilityai/sd-turbo", "forca": 0.25, "passos": 4, "semente": 0}
+    parametros = {"modelo": "stabilityai/sd-turbo", "forca": 0.12, "passos": 4, "semente": 0}
 
     def aplicar(self, img):
         import torch

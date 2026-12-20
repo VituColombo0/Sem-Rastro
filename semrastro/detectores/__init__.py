@@ -15,11 +15,11 @@ def qualidade(orig: Image.Image, nova: Image.Image) -> dict:
 MARCA_TESTE = "SEMRASTRO"  # 9 bytes = 72 bits
 
 def inserir_marca_dwt(img: Image.Image, texto: str = MARCA_TESTE) -> Image.Image:
-    """Insere marca invisível DWT-DCT (a mesma família usada pelo Stable Diffusion). Só para a bateria."""
+    """Insere marca invisível DWT-DCT-SVD (a mesma família usada pelo Stable Diffusion). Só para a bateria."""
     import cv2
     from imwatermark import WatermarkEncoder
     enc = WatermarkEncoder(); enc.set_watermark("bytes", texto.encode())
-    bgr = enc.encode(cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2BGR), "dwtDct")
+    bgr = enc.encode(cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2BGR), "dwtDctSvd")
     return Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
 
 def marca_dwt(img: Image.Image, texto: str = MARCA_TESTE) -> dict:
@@ -27,7 +27,7 @@ def marca_dwt(img: Image.Image, texto: str = MARCA_TESTE) -> dict:
     import cv2
     from imwatermark import WatermarkDecoder
     dec = WatermarkDecoder("bytes", len(texto) * 8)
-    lido = dec.decode(cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2BGR), "dwtDct")
+    lido = dec.decode(cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2BGR), "dwtDctSvd")
     esp = np.unpackbits(np.frombuffer(texto.encode(), np.uint8))
     got = np.unpackbits(np.frombuffer(bytes(lido), np.uint8))[: len(esp)]
     acerto = float((esp == got).mean() * 100)
