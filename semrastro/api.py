@@ -1,18 +1,181 @@
-"""API web: POST /limpar (arquivo) e GET /plugins."""
-import base64, io
-from fastapi import FastAPI, UploadFile, Form
-from PIL import Image
-from .pipeline import processar, PADRAO
-from .plugins import carregar_todos
+"""API local com validação antes da decodificação e fila limitada por processo."""
 
-app = FastAPI(title="Sem-Rastro")
+import asyncio
+import base64
+import io
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from hmac import compare_digest
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from PIL import Image, UnidentifiedImageError
+from python_multipart.exceptions import MultipartParseError
+from starlette.datastructures import UploadFile
+
+from .imagens import FORMATOS, LimiteImagem, validar
+from .pipeline import ALIAS, COMPLETO, PADRAO, executar, parametros_modelo, planejar
+from .plugins import carregar_todos
+from .plugins.regeneracao import modelos
+
+app = FastAPI(title="Sem-Rastro", version="0.3.0")
+MAX_ARQUIVO = 12 * 1024**2
+MAX_CORPO = MAX_ARQUIVO + 64 * 1024
+MAX_PIXELS = 8_000_000
+TEMPO_UPLOAD = 15
+TEMPO_TAREFA = 90
+_VAGAS = threading.BoundedSemaphore(3)
+_TRABALHADOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="imagem")
+_COTA_LOCK = threading.Lock()
+_COTA = []
+
 
 @app.get("/plugins")
 def plugins():
-    return {n: {"versao": c.versao, "parametros": c.parametros} for n, c in carregar_todos().items()}
+    return {
+        "padrao": PADRAO,
+        "completo": COMPLETO,
+        "aliases": ALIAS,
+        "modelos": modelos(),
+        "ordem": "metadados sempre por último",
+        "plugins": {
+            nome: {
+                "versao": cls.versao,
+                "parametros": cls.parametros,
+                "limites": cls.limites,
+                "disponivel": not cls.faltantes(),
+                "dependencias_ausentes": cls.faltantes(),
+            }
+            for nome, cls in carregar_todos().items()
+        },
+    }
 
-@app.post("/limpar")
-async def limpar(arquivo: UploadFile, etapas: str = Form(",".join(PADRAO))):
-    img, rel = processar(Image.open(io.BytesIO(await arquivo.read())), etapas.split(","))
-    buf = io.BytesIO(); img.save(buf, "PNG")
-    return {"relatorio": rel, "imagem_png_base64": base64.b64encode(buf.getvalue()).decode()}
+
+def _autorizar(request):
+    token = os.getenv("SEMRASTRO_TOKEN")
+    if not token:
+        if not request.client or request.client.host not in ("127.0.0.1", "::1", "testclient"):
+            raise HTTPException(403, "Configure SEMRASTRO_TOKEN para acesso remoto")
+        return
+    if not compare_digest(
+        request.headers.get("authorization", "").encode(), f"Bearer {token}".encode()
+    ):
+        raise HTTPException(401, "Credencial inválida")
+    with _COTA_LOCK:
+        agora = time.monotonic()
+        _COTA[:] = [t for t in _COTA if agora - t < 60]
+        if len(_COTA) >= 30:
+            raise HTTPException(429, "Cota de 30 requisições por minuto atingida")
+        _COTA.append(agora)
+
+
+async def _entrada(request):
+    try:
+        tamanho = int(request.headers.get("content-length", "0"))
+    except ValueError as exc:
+        raise HTTPException(400, "Tamanho inválido") from exc
+    if tamanho < 0 or tamanho > MAX_CORPO:
+        raise HTTPException(413, "Corpo acima do limite")
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        raise HTTPException(415, "Use multipart/form-data")
+    # A contagem inclui corpos sem Content-Length. Nenhum multipart é analisado antes do limite.
+    corpo = bytearray()
+    async for parte in request.stream():
+        if len(corpo) + len(parte) > MAX_CORPO:
+            raise HTTPException(413, "Corpo acima do limite")
+        corpo.extend(parte)
+
+    async def receber():
+        return {"type": "http.request", "body": bytes(corpo), "more_body": False}
+
+    limitado = Request(request.scope, receive=receber)
+    async with limitado.form(max_files=1, max_fields=2, max_part_size=512) as form:
+        arquivo = form.get("arquivo")
+        etapas = form.get("etapas")
+        modelo = form.get("modelo")
+        if (modelo is not None and not isinstance(modelo, str)) or len(form.multi_items()) != len(
+            form
+        ):
+            raise HTTPException(422, "Modelo inválido ou campo repetido")
+        if not isinstance(arquivo, UploadFile) or (
+            etapas is not None and not isinstance(etapas, str)
+        ):
+            raise HTTPException(422, "Informe arquivo e, opcionalmente, etapas")
+        if set(form) - {"arquivo", "etapas", "modelo"}:
+            raise HTTPException(422, "Campo inesperado")
+        try:
+            params = parametros_modelo(etapas, modelo)
+            plano = planejar(etapas, params)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if any(p.faltantes() for p in plano):
+            raise HTTPException(503, "Etapa indisponível. Consulte /plugins.")
+        dados = await arquivo.read(MAX_ARQUIVO + 1)
+        if len(dados) > MAX_ARQUIVO:
+            raise HTTPException(413, "Arquivo acima de 12 MiB")
+        return dados, etapas, params
+
+
+def _processar(dados, etapas, params):
+    try:
+        with Image.open(io.BytesIO(dados), formats=FORMATOS) as img:
+            validar(img, MAX_PIXELS)
+            img.load()
+            resultado = executar(img, etapas, params)
+    except (LimiteImagem, Image.DecompressionBombError) as exc:
+        raise HTTPException(413, "Resolução acima do limite") from exc
+    except UnidentifiedImageError as exc:
+        raise HTTPException(415, "Formato inválido ou não suportado") from exc
+    except (ValueError, SyntaxError, OSError, EOFError) as exc:
+        raise HTTPException(422, "Imagem inválida ou incompatível com as etapas") from exc
+    except (ImportError, RuntimeError) as exc:
+        raise HTTPException(503, "Falha no processamento ou na verificação") from exc
+    rel = resultado.relatorio
+    if rel["estado"] == "inconclusivo":
+        return JSONResponse(status_code=503, content={"relatorio": rel})
+    return JSONResponse(
+        {"relatorio": rel, "imagem_png_base64": base64.b64encode(resultado.png).decode("ascii")}
+    )
+
+
+_FORM = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["arquivo"],
+                    "properties": {
+                        "arquivo": {"type": "string", "format": "binary"},
+                        "etapas": {"type": "string"},
+                        "modelo": {"type": "string"},
+                    },
+                }
+            }
+        },
+    }
+}
+
+
+@app.post("/limpar", openapi_extra=_FORM)
+async def limpar(request: Request):
+    _autorizar(request)
+    if not _VAGAS.acquire(blocking=False):
+        raise HTTPException(429, "Fila cheia. Tente novamente mais tarde.")
+    tarefa = None
+    try:
+        dados, etapas, params = await asyncio.wait_for(_entrada(request), TEMPO_UPLOAD)
+        tarefa = _TRABALHADOR.submit(_processar, dados, etapas, params)
+        # Mesmo se o cliente desistir, a vaga continua ocupada até o trabalho terminar.
+        tarefa.add_done_callback(lambda _: _VAGAS.release())
+        return await asyncio.wait_for(asyncio.wrap_future(tarefa), TEMPO_TAREFA)
+    except MultipartParseError as exc:
+        raise HTTPException(400, "Multipart inválido") from exc
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(408 if tarefa is None else 504, "Tempo limite excedido") from exc
+    finally:
+        if tarefa is None:
+            _VAGAS.release()

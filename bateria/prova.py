@@ -1,0 +1,215 @@
+"""Prova independente e pareada. Execute com python -m bateria.prova."""
+
+import argparse
+import io
+from hashlib import sha256
+from pathlib import Path
+from secrets import token_hex
+from statistics import mean
+
+import numpy as np
+from PIL import Image, ImageOps
+
+from semrastro.arquivos import publicar, publicar_json
+from semrastro.experimentos import amostras, medir, nova_execucao, referencia
+from semrastro.percepcao import META_LPIPS, META_SSIM, lpips
+from semrastro.pipeline import COMPLETO
+
+from .assinatura import ARQUIVOS, CHAVE, Assinatura
+
+FAMILIAS = ("dwt_novo", "rivagan", "stable_signature")
+LIMIAR = 0.85
+
+
+def carga(semente, familia, identificador):
+    """Varia DWT e RivaGAN por arquivo. A assinatura SD2 tem chave pública fixa."""
+    digest = sha256(f"{semente}/{familia}/{identificador}".encode()).digest()
+    if familia == "stable_signature":
+        return np.array([int(i) for i in CHAVE], dtype=np.uint8)
+    if familia == "rivagan":
+        return np.unpackbits(np.frombuffer(digest[:4], np.uint8))
+    if familia == "dwt_novo":
+        return np.unpackbits(np.frombuffer(digest.hex()[:12].encode("ascii"), np.uint8))
+    raise ValueError(familia)
+
+
+def correspondencia(esperado, lido):
+    bits = np.asarray(lido).flatten()
+    if esperado.shape != bits.shape or not np.isin(bits, [0, 1]).all():
+        raise ValueError("Bits ausentes ou inválidos")
+    acertos = int(np.count_nonzero(esperado == bits))
+    return {
+        "bits": len(bits),
+        "acertos": acertos,
+        "fracao": acertos / len(bits),
+        "positivo": acertos / len(bits) >= LIMIAR,
+    }
+
+
+class Ensaio:
+    def __init__(self, familia, modelos):
+        from imwatermark import WatermarkEncoder
+
+        self.assinatura = Assinatura(modelos) if familia == "stable_signature" else None
+        self.metodo = "rivaGan" if familia == "rivagan" else "dwtDctSvd"
+        if familia == "rivagan":
+            WatermarkEncoder.loadModel()
+
+    def aplicar(self, img, bits):
+        if self.assinatura:
+            return self.assinatura.marcar(img)
+        import cv2
+        from imwatermark import WatermarkEncoder
+
+        enc = WatermarkEncoder()
+        enc.set_watermark("bits", bits.tolist())
+        bgr = cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+        resultado = enc.encode(bgr, self.metodo)
+        return Image.fromarray(cv2.cvtColor(resultado, cv2.COLOR_BGR2RGB))
+
+    def conferir(self, img, bits):
+        if self.assinatura:
+            return correspondencia(bits, self.assinatura.ler(img))
+        import cv2
+        from imwatermark import WatermarkDecoder
+
+        dec = WatermarkDecoder("bits", len(bits))
+        bgr = cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+        return correspondencia(bits, dec.decode(bgr, self.metodo))
+
+
+def preparar(pasta, desenvolvimento):
+    usados = {referencia(f)["sha256"] for f in amostras(desenvolvimento, {".png", ".jpg", ".jpeg"})}
+    fontes = []
+    for f in amostras(pasta, {".png", ".jpg", ".jpeg"}):
+        info = referencia(f)
+        if info["sha256"] in usados:
+            raise ValueError(f"Fonte duplicada ou já usada no desenvolvimento: {f.name}")
+        usados.add(info["sha256"])
+        fontes.append((f, info))
+    return fontes
+
+
+def avaliar(prova, img, bits, destino):
+    # O arquivo não marcado existe apenas como controle. A única entrada do
+    # processador é a imagem marcada. Não há segunda tentativa após o veredito.
+    marcada = prova.aplicar(img, bits)
+    buffer = io.BytesIO()
+    marcada.save(buffer, "PNG")
+    entrada = buffer.getvalue()
+    publicar(destino / "entrada.png", entrada)
+    with Image.open(io.BytesIO(entrada)) as pixels:
+        saida, medicao = medir(pixels, COMPLETO)
+    publicar(destino / "saida.png", saida.png)
+    with Image.open(destino / "saida.png") as final:
+        antes = prova.conferir(marcada, bits)
+        depois = prova.conferir(final, bits)
+        controle = prova.conferir(img, bits)
+        distancia_fonte = lpips(img, final)
+    q = saida.relatorio["qualidade"]
+    valida = antes["positivo"] and not controle["positivo"]
+    conjunta = (
+        valida
+        and not depois["positivo"]
+        and q["atingiu_meta"]
+        and not q["pixels_identicos"]
+        and saida.relatorio["arquivo_final"]["limpo"]
+        and saida.relatorio["estado"] == "processado_sem_confirmacao"
+    )
+    return {
+        **medicao,
+        "entrada_sha256": sha256(entrada).hexdigest(),
+        "controle": controle,
+        "antes": antes,
+        "depois": depois,
+        "valida": valida,
+        "atingiu_criterio": conjunta,
+        "lpips_fonte": distancia_fonte,
+    }
+
+
+def consolidar(linhas):
+    validas = [item for item in linhas if item["valida"]]
+    qs = [item["relatorio"]["qualidade"] for item in linhas]
+    return {
+        "processadas": len(linhas),
+        "positivas_antes": sum(item["antes"]["positivo"] for item in linhas),
+        "falsos_positivos_controle": sum(item["controle"]["positivo"] for item in linhas),
+        "validas": len(validas),
+        "negativas_depois_entre_validas": sum(not item["depois"]["positivo"] for item in validas),
+        "atingiram_criterio": sum(item["atingiu_criterio"] for item in validas),
+        "qualidade_aprovada": sum(q["atingiu_meta"] for q in qs),
+        "ssim_medio": mean(q["ssim"] for q in qs) if qs else None,
+        "ssim_minimo": min((q["ssim"] for q in qs), default=None),
+        "lpips_medio": mean(q["lpips"] for q in qs) if qs else None,
+        "lpips_maximo": max((q["lpips"] for q in qs), default=None),
+        "lpips_fonte_medio": mean(item["lpips_fonte"] for item in linhas) if linhas else None,
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("pasta", type=Path)
+    ap.add_argument("--desenvolvimento", type=Path, default=Path("dados/mix"))
+    ap.add_argument("--modelos", type=Path, default=Path("dados/modelos/stable-signature"))
+    ap.add_argument("--saida", default="dados/execucoes")
+    ap.add_argument("--semente", default=None)
+    args = ap.parse_args()
+    fontes = preparar(args.pasta, args.desenvolvimento)
+    pasta = nova_execucao(args.saida, "prova")
+    semente = args.semente or token_hex(16)
+    protocolo = {
+        "semente": semente,
+        "familias": FAMILIAS,
+        "fontes": [info for _, info in fontes],
+        "ssim_exclusivo": META_SSIM,
+        "lpips_inclusivo": META_LPIPS,
+        "limiar_bits_inclusivo": LIMIAR,
+        "lado": 512,
+        "pesos_stable_signature": ARQUIVOS,
+    }
+    publicar_json(pasta / "protocolo.json", protocolo)
+    print(pasta, flush=True)
+    grupos = {}
+    erros = []
+    for familia in FAMILIAS:
+        prova = Ensaio(familia, args.modelos)
+        linhas = []
+        for arquivo, info in fontes:
+            try:
+                with Image.open(arquivo) as original:
+                    img = ImageOps.fit(
+                        ImageOps.exif_transpose(original).convert("RGB"),
+                        (512, 512),
+                        method=Image.Resampling.LANCZOS,
+                    )
+                bits = carga(semente, familia, info["sha256"])
+                destino = pasta / familia / info["sha256"]
+                dados = avaliar(prova, img, bits, destino)
+                linha = {**info, **dados}
+                publicar_json(destino / "resultado.json", linha)
+                linhas.append(linha)
+            except Exception as exc:
+                erros.append(
+                    {
+                        "familia": familia,
+                        **info,
+                        "erro": type(exc).__name__,
+                        "detalhe": str(exc)[:300],
+                    }
+                )
+                print(erros[-1], flush=True)
+                if len(linhas) == 0 and len(erros) >= 2:
+                    publicar_json(pasta / "falhas.json", erros)
+                    raise
+            print(familia, len(linhas), "/", len(fontes), flush=True)
+        publicar_json(pasta / (familia + ".json"), linhas)
+        grupos[familia] = consolidar(linhas)
+        print(grupos[familia], flush=True)
+        del prova
+    publicar_json(pasta / "resumo.json", {"grupos": grupos, "erros": erros})
+    return int(bool(erros) or any(not g["validas"] for g in grupos.values()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

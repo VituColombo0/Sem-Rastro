@@ -1,27 +1,151 @@
-"""Roda uma sequência de plugins e gera o relatório de cada arquivo."""
-from PIL import Image
-try:
-    import pillow_heif; pillow_heif.register_heif_opener()  # abre HEIC/HEIF (iPhone)
-except ImportError:
-    pass
-from .plugins import carregar_todos
-from . import detectores
+"""Planejamento comum, aplicação de plugins e produção de um único PNG validado."""
 
-PADRAO = ["metadados", "ruido_camera"]
-COMPLETO = ["garantido", "ruido_camera", "metadados"]
+import io
+from dataclasses import dataclass
+
+from PIL import Image
+
+from . import detectores
+from .imagens import normalizar, validar
+from .percepcao import REDE, lpips
+from .plugins import carregar_todos
+
+PADRAO = ("ruido_camera", "metadados")
+COMPLETO = ("cego", "metadados")
+ALIAS = {"garantido": "cego", "verificado": "cego"}
+
+
+def parametros_modelo(etapas, modelo):
+    if modelo is None:
+        return None
+    nomes = [plugin.nome for plugin in planejar(etapas) if plugin.nome in ("cego", "regeneracao")]
+    if len(nomes) != 1:
+        raise ValueError("Modelo só se aplica a cego ou regeneracao")
+    return {nomes[0]: {"modelo": modelo}}
+
+
+@dataclass
+class Saida:
+    imagem: Image.Image
+    relatorio: dict
+    png: bytes
+
+
+class FalhaVerificacao(RuntimeError):
+    pass
+
+
+def planejar(etapas=None, params=None):
+    nomes = PADRAO if etapas is None else etapas
+    if isinstance(nomes, str):
+        nomes = nomes.split(",")
+    reg = carregar_todos()
+    if not nomes or len(nomes) > len(reg):
+        raise ValueError("Quantidade inválida de etapas")
+    ordem = []
+    for original in nomes:
+        if not isinstance(original, str):
+            raise ValueError("Cada etapa precisa ser um nome")
+        nome = original.strip()
+        nome = ALIAS.get(nome, nome)
+        if nome not in reg or nome in ordem:
+            raise ValueError("Etapa desconhecida ou repetida. Opções: " + ", ".join(sorted(reg)))
+        ordem.append(nome)
+    if "cego" in ordem and "regeneracao" in ordem:
+        raise ValueError("Escolha cego ou regeneracao")
+    ordem = [x for x in ordem if x != "metadados"] + ["metadados"]
+    params = params or {}
+    if set(params) - reg.keys() - ALIAS.keys():
+        raise ValueError("Parâmetros destinados a plugin desconhecido")
+    normalizados = {ALIAS.get(n, n): valor for n, valor in params.items()}
+    if len(normalizados) != len(params):
+        raise ValueError("Parâmetros repetidos para um mesmo plugin")
+    params = normalizados
+    for n, opcoes in params.items():
+        if not isinstance(opcoes, dict):
+            raise ValueError("Opções de plugin devem formar um dicionário")
+        if n not in ordem and n not in ALIAS:
+            reg[n](**opcoes)
+    return [reg[n](**params.get(n, {})) for n in ordem]
+
+
+def executar(img: Image.Image, etapas=None, params=None) -> Saida:
+    plano = planejar(etapas, params)
+    validar(img)
+    antes = detectores.metadados(img)
+    referencia = normalizar(img)
+    atual = referencia
+    rel = {
+        "antes": antes,
+        "etapas": [],
+        "referencia": {
+            "modo": referencia.mode,
+            "tamanho": list(referencia.size),
+            "perfil_convertido": bool(img.info.get("icc_profile")),
+        },
+    }
+    verificado = None
+    for plugin in plano:
+        nome = plugin.nome
+        if atual.mode == "I;16" and nome != "metadados":
+            raise ValueError("Para 16 bits use somente metadados")
+        if faltam := plugin.faltantes():
+            raise ImportError("Dependências ausentes: " + ", ".join(faltam))
+        alfa = atual.getchannel("A") if nome != "metadados" and "A" in atual.getbands() else None
+        resultado = plugin.aplicar(atual)
+        if nome == "cego":
+            verificado = resultado.relatorio
+        if alfa is not None and "A" not in resultado.imagem.getbands():
+            resultado.imagem.putalpha(alfa)
+        atual = resultado.imagem
+        rel["etapas"].append({"plugin": nome, "versao": plugin.versao, **resultado.relatorio})
+
+    rel["depois"] = detectores.metadados(atual)
+    rel["qualidade"] = detectores.qualidade(referencia, atual)
+    buf = io.BytesIO()
+    atual.save(buf, "PNG")
+    png = buf.getvalue()
+    rel["arquivo_final"] = detectores.verificar_arquivo(png)
+    if not rel["arquivo_final"]["limpo"]:
+        raise FalhaVerificacao("A estrutura da saída PNG não foi aprovada")
+    q = rel["qualidade"]
+    q["meta_ssim"] = 0.85
+    q["atingiu_meta"] = None if q["ssim"] is None else q["ssim"] >= 0.85
+    rel["estado"] = "qualidade_abaixo_meta" if q["atingiu_meta"] is False else "ok"
+    rel["trustmark_final"] = {"estado": "nao_executado", "motivo": "nao_solicitado"}
+    rel["dwt_final"] = {"estado": "nao_executado", "motivo": "nao_solicitado"}
+    if verificado is not None:
+        p = verificado["parametros"]
+        with Image.open(io.BytesIO(png), formats=["PNG"]) as final:
+            # Leituras apenas sobre a saída já definida e serializada.
+            q.update(
+                rede_lpips=REDE,
+                lpips=lpips(referencia, final),
+                meta_ssim=p["ssim_minimo"],
+                meta_lpips=p["lpips_maximo"],
+            )
+            medicao = detectores.medir_trustmark(final)
+            dwt = detectores.medir_dwt(final)
+        q["atingiu_meta"] = (
+            q["ssim"] is not None and q["ssim"] > q["meta_ssim"] and q["lpips"] <= q["meta_lpips"]
+        )
+        rel["trustmark_final"] = medicao
+        rel["dwt_final"] = dwt
+        rel["remocao_confirmada"] = None
+        if detectores.inconclusivo(medicao, dwt):
+            rel["estado"] = "inconclusivo"
+        elif "detectado" in {medicao["estado"], dwt["estado"]}:
+            rel["estado"] = "sinal_detectado"
+        elif q["pixels_identicos"]:
+            rel["estado"] = "sem_alteracao"
+        elif not q["atingiu_meta"]:
+            rel["estado"] = "qualidade_abaixo_meta"
+        else:
+            rel["estado"] = "processado_sem_confirmacao"
+    return Saida(atual, rel, png)
+
 
 def processar(img: Image.Image, etapas=None, params=None):
-    reg = carregar_todos(); params = params or {}
-    rel = {"antes": detectores.metadados(img), "etapas": []}
-    atual = img
-    etapas = [e for e in (etapas or PADRAO) if e != "metadados"] + ["metadados"]  # limpeza sempre por último
-    for nome in etapas:
-        r = reg[nome](**params.get(nome, {})).aplicar(atual)
-        rel["etapas"].append({"plugin": nome, "versao": reg[nome].versao, **r.relatorio})
-        atual = r.imagem
-    rel["depois"] = detectores.metadados(atual)
-    rel["qualidade"] = detectores.qualidade(img, atual)
-    import io
-    buf = io.BytesIO(); atual.save(buf, "PNG")
-    rel["arquivo_final"] = detectores.verificar_arquivo(buf.getvalue())
-    return atual, rel
+    """Interface original que devolve a imagem e o relatório."""
+    saida = executar(img, etapas, params)
+    return saida.imagem, saida.relatorio
