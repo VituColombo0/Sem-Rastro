@@ -8,6 +8,10 @@ O programa aceita entradas estáticas JPEG, PNG, WebP, HEIC, HEIF, TIFF, BMP e G
 
 A entrada e a saída não podem se sobrepor. A gravação exige um sistema de arquivos com suporte a links físicos. O percurso conserva subpastas e extensões de origem, por exemplo, `a/foto.jpg.png` e `b/foto.png`. O programa recusa colisões antes de iniciar o lote. Use `--novo-lote` para processar de novo sem trocar o diretório principal.
 
+## Limites do modo completo
+
+A versão 0.3.1 exige SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os limites são estritos. Em `etapas`, o elemento `cego` registra o `perfil` de composição, o índice da proposta selecionada e as medições em `tentativas`. O campo `peso` é nulo na composição multiescala e só se aplica à interpolação uniforme. Consulte o [protocolo de avaliação](avaliacao.md) para a comparação com a versão anterior.
+
 ## Leitura do resultado
 
 `arquivo_final.limpo` se refere à estrutura do PNG. A verificação confere assinatura, dimensão decodificável, CRC, blocos IHDR, IDAT e IEND, metadados e presença de manifesto C2PA. Não autentica a assinatura de uma credencial. Quando os pixels coincidem, o PSNR é nulo e `pixels_identicos` vale verdadeiro. Imagens com lado menor que três não têm SSIM calculado.

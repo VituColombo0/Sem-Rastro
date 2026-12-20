@@ -58,7 +58,7 @@ def test_identidade_nunca_e_sucesso(completo_simulado):
 
 @pytest.mark.parametrize(
     ("ssim", "distancia", "aprovada"),
-    [(0.85, 0.01, False), (0.96, 0.101, False), (0.91, 0.1, True)],
+    [(0.85, 0.01, False), (0.96, 0.101, False), (0.91, 0.1, False), (0.850001, 0.099999, True)],
 )
 def test_limites_independentes(ssim, distancia, aprovada, completo_simulado):
     with (

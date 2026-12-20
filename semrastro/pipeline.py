@@ -7,7 +7,7 @@ from PIL import Image
 
 from . import detectores
 from .imagens import normalizar, validar
-from .percepcao import REDE, lpips
+from .percepcao import REDE, atende_metas, lpips
 from .plugins import carregar_todos
 
 PADRAO = ("ruido_camera", "metadados")
@@ -126,9 +126,7 @@ def executar(img: Image.Image, etapas=None, params=None) -> Saida:
             )
             medicao = detectores.medir_trustmark(final)
             dwt = detectores.medir_dwt(final)
-        q["atingiu_meta"] = (
-            q["ssim"] is not None and q["ssim"] > q["meta_ssim"] and q["lpips"] <= q["meta_lpips"]
-        )
+        q["atingiu_meta"] = atende_metas(q["ssim"], q["lpips"], q["meta_ssim"], q["meta_lpips"])
         rel["trustmark_final"] = medicao
         rel["dwt_final"] = dwt
         rel["remocao_confirmada"] = None

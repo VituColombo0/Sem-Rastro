@@ -10,22 +10,25 @@ from statistics import mean
 import numpy as np
 from PIL import Image, ImageOps
 
+from semrastro import detectores
 from semrastro.arquivos import publicar, publicar_json
 from semrastro.experimentos import amostras, medir, nova_execucao, referencia
-from semrastro.percepcao import META_LPIPS, META_SSIM, lpips
+from semrastro.percepcao import META_LPIPS, META_SSIM, atende_metas, lpips
 from semrastro.pipeline import COMPLETO
 
 from .assinatura import ARQUIVOS, CHAVE, Assinatura
 
-FAMILIAS = ("dwt_novo", "rivagan", "stable_signature")
+FAMILIAS = ("dwt_novo", "rivagan", "stable_signature", "trustmark")
 LIMIAR = 0.85
 
 
 def carga(semente, familia, identificador):
-    """Varia DWT e RivaGAN por arquivo. A assinatura SD2 tem chave pública fixa."""
+    """Varia as mensagens de DWT, RivaGAN e TrustMark por arquivo. A assinatura SD2 tem chave pública fixa."""
     digest = sha256(f"{semente}/{familia}/{identificador}".encode()).digest()
     if familia == "stable_signature":
         return np.array([int(i) for i in CHAVE], dtype=np.uint8)
+    if familia == "trustmark":
+        return digest.hex()[:8]
     if familia == "rivagan":
         return np.unpackbits(np.frombuffer(digest[:4], np.uint8))
     if familia == "dwt_novo":
@@ -43,19 +46,25 @@ def correspondencia(esperado, lido):
         "acertos": acertos,
         "fracao": acertos / len(bits),
         "positivo": acertos / len(bits) >= LIMIAR,
+        "invertida": (len(bits) - acertos) / len(bits) >= LIMIAR,
     }
 
 
 class Ensaio:
     def __init__(self, familia, modelos):
-        from imwatermark import WatermarkEncoder
-
+        if familia not in FAMILIAS:
+            raise ValueError(familia)
+        self.familia = familia
         self.assinatura = Assinatura(modelos) if familia == "stable_signature" else None
         self.metodo = "rivaGan" if familia == "rivagan" else "dwtDctSvd"
         if familia == "rivagan":
+            from imwatermark import WatermarkEncoder
+
             WatermarkEncoder.loadModel()
 
     def aplicar(self, img, bits):
+        if self.familia == "trustmark":
+            return detectores.inserir_trustmark(img, bits)
         if self.assinatura:
             return self.assinatura.marcar(img)
         import cv2
@@ -68,6 +77,14 @@ class Ensaio:
         return Image.fromarray(cv2.cvtColor(resultado, cv2.COLOR_BGR2RGB))
 
     def conferir(self, img, bits):
+        if self.familia == "trustmark":
+            texto, presente, _ = detectores.modelo_trustmark().decode(img.convert("RGB"))
+            if presente is None:
+                raise ValueError("Leitura TrustMark inconclusiva")
+            return {
+                "positivo": bool(presente),
+                "mensagem_confere": bool(presente and texto == bits),
+            }
         if self.assinatura:
             return correspondencia(bits, self.assinatura.ler(img))
         import cv2
@@ -107,11 +124,13 @@ def avaliar(prova, img, bits, destino):
         controle = prova.conferir(img, bits)
         distancia_fonte = lpips(img, final)
     q = saida.relatorio["qualidade"]
-    valida = antes["positivo"] and not controle["positivo"]
+    valida = antes["positivo"] and antes.get("mensagem_confere", True) and not controle["positivo"]
     conjunta = (
         valida
         and not depois["positivo"]
+        and not depois.get("invertida", False)
         and q["atingiu_meta"]
+        and atende_metas(q["ssim"], q["lpips"])
         and not q["pixels_identicos"]
         and saida.relatorio["arquivo_final"]["limpo"]
         and saida.relatorio["estado"] == "processado_sem_confirmacao"
@@ -137,8 +156,9 @@ def consolidar(linhas):
         "falsos_positivos_controle": sum(item["controle"]["positivo"] for item in linhas),
         "validas": len(validas),
         "negativas_depois_entre_validas": sum(not item["depois"]["positivo"] for item in validas),
+        "inversoes_entre_validas": sum(item["depois"].get("invertida", False) for item in validas),
         "atingiram_criterio": sum(item["atingiu_criterio"] for item in validas),
-        "qualidade_aprovada": sum(q["atingiu_meta"] for q in qs),
+        "qualidade_aprovada": sum(atende_metas(q["ssim"], q["lpips"]) for q in qs),
         "ssim_medio": mean(q["ssim"] for q in qs) if qs else None,
         "ssim_minimo": min((q["ssim"] for q in qs), default=None),
         "lpips_medio": mean(q["lpips"] for q in qs) if qs else None,
@@ -154,17 +174,22 @@ def main():
     ap.add_argument("--modelos", type=Path, default=Path("dados/modelos/stable-signature"))
     ap.add_argument("--saida", default="dados/execucoes")
     ap.add_argument("--semente", default=None)
+    ap.add_argument("--familias", nargs="+", choices=FAMILIAS, default=FAMILIAS)
     args = ap.parse_args()
+    if len(set(args.familias)) != len(args.familias):
+        ap.error("Família repetida")
     fontes = preparar(args.pasta, args.desenvolvimento)
     pasta = nova_execucao(args.saida, "prova")
     semente = args.semente or token_hex(16)
     protocolo = {
         "semente": semente,
-        "familias": FAMILIAS,
+        "familias": args.familias,
         "fontes": [info for _, info in fontes],
         "ssim_exclusivo": META_SSIM,
-        "lpips_inclusivo": META_LPIPS,
+        "lpips_exclusivo": META_LPIPS,
+        "trustmark": "Q, texto exato na entrada e presença de qualquer mensagem na saída",
         "limiar_bits_inclusivo": LIMIAR,
+        "rejeitar_mensagem_invertida": True,
         "lado": 512,
         "pesos_stable_signature": ARQUIVOS,
     }
@@ -172,7 +197,7 @@ def main():
     print(pasta, flush=True)
     grupos = {}
     erros = []
-    for familia in FAMILIAS:
+    for familia in args.familias:
         prova = Ensaio(familia, args.modelos)
         linhas = []
         for arquivo, info in fontes:

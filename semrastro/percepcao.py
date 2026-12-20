@@ -16,6 +16,18 @@ META_LPIPS = 0.10
 META_SSIM = 0.85
 
 
+def atende_metas(ssim, distancia, minimo=META_SSIM, maximo=META_LPIPS):
+    """As duas desigualdades são estritas. Não arredonde antes da decisão."""
+    return (
+        ssim is not None
+        and distancia is not None
+        and math.isfinite(ssim)
+        and math.isfinite(distancia)
+        and ssim > minimo
+        and distancia < maximo
+    )
+
+
 @lru_cache(maxsize=1)
 def _rede():
     import torch

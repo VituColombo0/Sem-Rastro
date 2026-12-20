@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.3.0 separa o processamento da detecção. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
+> Protótipo do hackathon entre universidades. A versão 0.3.1 usa composição multiescala e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
 
 > [!CAUTION]
 > Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
@@ -23,7 +23,7 @@ Metadados do arquivo e sinais embutidos nos pixels exigem verificações diferen
 - Aplica ruído leve por padrão e oferece limpeza exclusiva de metadados.
 - Mede SSIM, PSNR e, no modo completo, LPIPS com AlexNet.
 - Confere a estrutura do PNG, os metadados e a presença de manifesto C2PA.
-- Executa provas independentes com mensagens DWT novas, RivaGAN e Stable Signature.
+- Executa provas pareadas com mensagens DWT novas, RivaGAN, Stable Signature e TrustMark Q.
 
 ## Arquitetura
 
@@ -37,7 +37,7 @@ flowchart LR
     F --> G[PNG e relatório]
 ```
 
-No modo completo, o plugin escolhe a composição usando somente SSIM e LPIPS. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
+No modo completo, o plugin ajusta cor e luminosidade separadamente. Seleciona a primeira proposta com mudança de pixels, SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
 
 ## Requisitos
 
@@ -81,10 +81,10 @@ Para regenerar e medir a distância perceptual, use o modo completo.
 .venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
 ```
 
-Exemplo de resultado abreviado da versão 0.3.0.
+Exemplo de resultado abreviado da versão 0.3.1.
 
 ```text
-gerada_00.png -> gerada_00.png | SSIM 0.8861 | LPIPS 0.0723 | processado_sem_confirmacao
+gerada_00.png -> gerada_00.png | SSIM 0.9360 | LPIPS 0.0522 | processado_sem_confirmacao
 ```
 
 O arquivo `relatorio.json` registra cada item. Confira também `resumo.json`. O estado `processado_sem_confirmacao` indica que os leitores disponíveis não sinalizaram a saída. A imagem pode conter marcas fora do alcance desses leitores.
@@ -113,15 +113,16 @@ Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são
 .venv/bin/python -m pytest -q -W error -p no:cacheprovider
 ```
 
-A suíte completa passou em 101 casos. Os testes de contrato simulam os modelos. A prova em GPU usa os modelos reais. Cada execução salva métricas, parâmetros e hashes em `dados/execucoes/`. A bateria de desenvolvimento não entra na pontuação.
+A suíte passou em 113 casos. Os testes de contrato simulam os modelos. As provas em GPU usam modelos reais e salvam parâmetros, medições e hashes em `dados/execucoes/`.
 
-| Prova reservada | Casos válidos | Aprovados | SSIM médio | LPIPS médio |
-|---|---:|---:|---:|---:|
-| DWT com mensagens novas | 20 | 16 | 0,9171 | 0,0658 |
-| RivaGAN | 19 | 1 | 0,9166 | 0,0655 |
-| Stable Signature | 20 | 6 | 0,9026 | 0,0712 |
+| Prova de 20 fontes reservadas | Casos válidos | Aprovados em 0.3.0 | Aprovados em 0.3.1 |
+|---|---:|---:|---:|
+| RivaGAN | 19 | 6 | 18 |
+| Stable Signature | 19 | 6 | 17 |
+| TrustMark Q | 20 | 9 | 20 |
+| DWT com mensagens novas | 20 | 17 | 19 |
 
-As médias usam as 20 saídas de cada grupo. As 60 cumpriram as metas de qualidade. Dos 59 casos com marca inicial confirmada, 23 atenderam a todos os critérios. A [análise da prova](docs/avaliacao.md) explica as exclusões e os limites de generalização.
+As 80 saídas da versão 0.3.1 cumpriram as duas metas de qualidade em relação à entrada marcada. Dois casos foram excluídos por sinal inicial insuficiente. Dos 78 válidos, 74 cumpriram todos os critérios. Em um lote histórico separado com TrustMark e DWT juntos, o total passou de 7 para 17 aprovações em 18 casos. Consulte o [protocolo, as pendências e as limitações](docs/avaliacao.md).
 
 ## Estrutura do projeto
 
@@ -129,7 +130,8 @@ As médias usam as 20 saídas de cada grupo. As 60 cumpriram as metas de qualida
 semrastro/
 ├── plugins/          # etapas de transformação
 ├── detectores/       # medições de sinais e estrutura
-├── percepcao.py      # LPIPS
+├── composicao.py     # composição multiescala
+├── percepcao.py      # LPIPS e limites de qualidade
 ├── pipeline.py       # normalização, execução e verificação final
 ├── cli.py            # linha de comando
 └── api.py            # FastAPI

@@ -2,10 +2,9 @@
 
 from typing import ClassVar
 
-from PIL import Image
-
+from ..composicao import propostas
 from ..detectores import qualidade
-from ..percepcao import META_LPIPS, META_SSIM, lpips
+from ..percepcao import META_LPIPS, META_SSIM, atende_metas, lpips
 from . import Plugin, Resultado, registrar
 from .regeneracao import Regeneracao
 
@@ -13,7 +12,7 @@ from .regeneracao import Regeneracao
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.0"
+    versao = "0.3.1"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],
@@ -37,30 +36,39 @@ class Cego(Plugin):
         etapa = self.regenerador.aplicar(rgb)
         reconstruida = etapa.imagem.convert("RGB")
         tentativas = []
-        for peso in (1.0, 0.80, 0.65, 0.45, 0.30):
-            proposta = reconstruida.copy() if peso == 1.0 else Image.blend(rgb, reconstruida, peso)
+        selecionada = None
+        for proposta, perfil in propostas(rgb, reconstruida):
             if "A" in img.getbands():
                 proposta.putalpha(img.getchannel("A"))
             q = qualidade(img, proposta)
             distancia = lpips(img, proposta)
-            aprovada = (
-                not q["pixels_identicos"]
-                and q["ssim"] is not None
-                and q["ssim"] > self.params["ssim_minimo"]
-                and distancia <= self.params["lpips_maximo"]
+            aprovada = not q["pixels_identicos"] and atende_metas(
+                q["ssim"], distancia, self.params["ssim_minimo"], self.params["lpips_maximo"]
             )
             tentativas.append(
-                {"peso": peso, "ssim": q["ssim"], "lpips": distancia, "atingiu_meta": aprovada}
+                {
+                    **perfil,
+                    "ssim": q["ssim"],
+                    "lpips": distancia,
+                    "atingiu_meta": aprovada,
+                    "pixels_identicos": q["pixels_identicos"],
+                }
             )
+            # Se uma atenuação arredondar para a entrada, mantenha a última
+            # mudança real e deixe o pipeline sinalizar eventual falha na meta.
+            if selecionada is None or not q["pixels_identicos"]:
+                selecionada = proposta, perfil, len(tentativas) - 1
             if aprovada or q["pixels_identicos"]:
                 break
-        # Sem devolução silenciosa do original caso a meta de qualidade falhe.
+        imagem, perfil, indice = selecionada
         return Resultado(
-            proposta,
+            imagem,
             {
                 "regeneracao": etapa.relatorio,
                 "tentativas": tentativas,
-                "peso": peso,
+                "indice_selecionado": indice,
+                "perfil": perfil,
+                "peso": perfil.get("peso"),
                 "parametros": self.params,
             },
         )
