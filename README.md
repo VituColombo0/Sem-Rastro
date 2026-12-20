@@ -106,6 +106,21 @@ Resultado com 10 imagens geradas por sd-turbo numa RTX 5070:
 
 Para usar suas imagens, passe a pasta: `.venv/bin/python bateria/rodar.py dados/entrada`.
 
+Bateria com arquivos reais (C2PA e classificador aberto de imagem de IA):
+
+```bash
+.venv/bin/python bateria/arquivos_reais.py --c2pa dados/web/c2pa --ia dados/web/hf/0 --reais dados/web/hf/1
+```
+
+Fontes usadas: 10 JPEGs com Content Credentials dos [C2PA public test files](https://c2pa.org/public-testfiles) e 40 imagens de IA + 40 fotos reais do dataset [julienlucas/midjourney-dalle-sd-nanobananapro-dataset](https://huggingface.co/datasets/julienlucas/midjourney-dalle-sd-nanobananapro-dataset) (MIT).
+
+| Teste | Antes | Depois |
+|---|---|---|
+| Manifesto C2PA presente | 10 de 10 | 0 de 10 |
+| Imagens de IA classificadas como IA (`umm-maybe/AI-image-detector`) | 13 de 40 | 13 de 40 |
+
+O classificador reconhece só um terço das imagens de IA originais, então ele ainda não serve para medir a assinatura estatística; trocar por um detector mais forte está no roadmap.
+
 ## Estrutura do projeto
 
 ```text
@@ -130,7 +145,8 @@ dados/             # entrada e saída locais (fora do git)
 
 ## Roadmap
 
-- Detectores de marca d'água abertos na bateria de testes
+- Detector de imagem de IA mais forte para medir a assinatura estatística
+- Melhorar a qualidade da regeneração (SSIM acima de 0,85)
 - Painel web com antes e depois e administração de plugins
 - Suporte a vídeo, áudio e texto
 
