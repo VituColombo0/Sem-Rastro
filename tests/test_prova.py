@@ -1,12 +1,13 @@
 import json
 import sys
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from bateria.prova import carga, consolidar, correspondencia, preparar
-from semrastro import cli
+from bateria.prova import avaliar, carga, consolidar, correspondencia, preparar, rastrear_sinais
+from semrastro import cli, detectores
 from semrastro.pipeline import executar, parametros_modelo, planejar
 from semrastro.plugins.regeneracao import Regeneracao
 
@@ -51,6 +52,25 @@ def test_rejeita_vazamento(tmp_path):
         preparar(tmp_path / "prova", tmp_path / "dev")
 
 
+@pytest.mark.parametrize(
+    "estado,isolado", [("nao_detectado", True), ("erro", False), ("detectado", False)]
+)
+def test_rastreio_apenas_dos_sinais_positivos(monkeypatch, estado, isolado):
+    fonte, entrada = object(), object()
+    rel = {"trustmark_final": {"estado": "detectado"}, "dwt_final": {"estado": "nao_detectado"}}
+
+    def medir(img):
+        return {"estado": "nao_detectado" if img is fonte else estado}
+
+    monkeypatch.setattr(detectores, "medir_trustmark", medir)
+    monkeypatch.setattr(detectores, "medir_dwt", lambda _: pytest.fail("DWT negativo"))
+    sinais = rastrear_sinais(rel, fonte, entrada)
+    assert list(sinais) == ["trustmark"]
+    assert sinais["trustmark"]["apenas_na_saida"] is isolado
+    assert sinais["trustmark"]["entrada"] == estado
+    assert rel["trustmark_final"]["estado"] == "detectado"
+
+
 def test_catalogo(monkeypatch):
     monkeypatch.setenv("SEMRASTRO_MODELOS", json.dumps({"org/alternativo": "a" * 40}))
     cfg = parametros_modelo("verificado", "org/alternativo")
@@ -59,6 +79,30 @@ def test_catalogo(monkeypatch):
         Regeneracao(modelo="desconhecido")
     with pytest.raises(ValueError):
         parametros_modelo("metadados", "org/alternativo")
+
+
+def test_sinal_isolado_reprova_sem_nova_tentativa(tmp_path, monkeypatch, completo_simulado):
+    ensaio = Mock()
+    fonte = Image.new("RGB", (64, 64))
+    ensaio.aplicar.return_value = Image.new("RGB", fonte.size, (10, 10, 10))
+    ensaio.conferir.side_effect = [{"positivo": v} for v in (True, False, False)]
+    observados = []
+
+    def medir(img):
+        valor = img.getpixel((0, 0))[0]
+        observados.append(valor)
+        return {"estado": "detectado" if valor == 11 else "nao_detectado"}
+
+    monkeypatch.setattr(detectores, "medir_trustmark", medir)
+    monkeypatch.setattr(detectores, "medir_dwt", lambda _: {"estado": "nao_detectado"})
+    monkeypatch.setattr("bateria.prova.lpips", lambda a, b: 0.02)
+    caso = avaliar(ensaio, fonte, "mensagem", tmp_path)
+    assert observados == [11, 0, 10]
+    assert caso["valida"] and not caso["atingiu_criterio"]
+    assert caso["relatorio"]["qualidade"]["atingiu_meta"]
+    assert caso["relatorio"]["estado"] == "sinal_detectado"
+    assert consolidar([caso])["casos_com_sinal_apenas_na_saida"] == 1
+    ensaio.aplicar.assert_called_once()
 
 
 def test_padrao_tem_ruido_e_metadados():

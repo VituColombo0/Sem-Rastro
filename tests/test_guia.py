@@ -70,3 +70,36 @@ def test_guia_sem_retroalimentacao(completo_simulado):
     assert resultados[0].png == resultados[1].png
     assert resultados[0].relatorio["estado"] == "sinal_detectado"
     assert resultados[1].relatorio["estado"] == "processado_sem_confirmacao"
+
+
+@pytest.mark.parametrize("sinal", [-1, 1])
+def test_perfil_forte_modera_detalhe_nas_bordas(sinal):
+    foto = Image.new("RGB", (65, 65), (128,) * 3)
+    difusao = foto.copy()
+    # Evita o atalho de deslocamento uniforme, longe do ponto de medição.
+    difusao.putpixel((0, 0), (129,) * 3)
+    guia = foto.copy()
+    guia.putpixel((32, 32), (128 + sinal * 120,) * 3)
+    valores = []
+    for imagem, _ in propostas(foto, difusao, guia):
+        r, g, b = imagem.getpixel((32, 32))
+        assert r == g == b
+        valores.append((r - 128) * sinal)
+    # A mesma borda de 120 níveis sofria um desvio de 86 na versão anterior.
+    assert 0 < valores[0] <= 81
+    assert valores == sorted(valores, reverse=True)
+    assert valores[-1] > 0
+
+
+@pytest.mark.parametrize("contraste,ganho", [(8, 1.0), (20, 0.925), (48, 0.85)])
+def test_contraste_regula_tons_apenas_no_primeiro_perfil(contraste, ganho):
+    foto = Image.new("RGB", (64, 64), (128 - contraste,) * 3)
+    foto.paste((128 + contraste,) * 3, (32, 0, 64, 64))
+    difusao = foto.copy()
+    difusao.putpixel((32, 32), (0, 0, 0))
+    opcoes = propostas(foto, difusao, foto)
+    _, primeiro = next(opcoes)
+    _, segundo = next(opcoes)
+    assert primeiro["contraste_luma"] == pytest.approx(contraste)
+    assert primeiro["ganho_tons"] == pytest.approx(ganho)
+    assert segundo["ganho_tons"] == 1.0

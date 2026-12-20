@@ -107,6 +107,26 @@ def preparar(pasta, desenvolvimento):
     return fontes
 
 
+def rastrear_sinais(relatorio, controle, entrada):
+    """Confere sinais da saída nas duas referências, sem mudar o veredito."""
+    rastreio = {}
+    for nome, medir_sinal in (
+        ("trustmark", detectores.medir_trustmark),
+        ("dwt", detectores.medir_dwt),
+    ):
+        if relatorio[f"{nome}_final"]["estado"] != "detectado":
+            continue
+        fonte = medir_sinal(controle)["estado"]
+        antes = medir_sinal(entrada)["estado"]
+        rastreio[nome] = {
+            "controle": fonte,
+            "entrada": antes,
+            "saida": "detectado",
+            "apenas_na_saida": fonte == antes == "nao_detectado",
+        }
+    return rastreio
+
+
 def avaliar(prova, img, bits, destino):
     # O arquivo não marcado existe apenas como controle. A única entrada do
     # processador é a imagem marcada. Não há segunda tentativa após o veredito.
@@ -143,6 +163,7 @@ def avaliar(prova, img, bits, destino):
         "depois": depois,
         "valida": valida,
         "atingiu_criterio": conjunta,
+        "rastreio_sinais": rastrear_sinais(saida.relatorio, img, marcada),
         "lpips_fonte": distancia_fonte,
     }
 
@@ -157,6 +178,10 @@ def consolidar(linhas):
         "validas": len(validas),
         "negativas_depois_entre_validas": sum(not item["depois"]["positivo"] for item in validas),
         "inversoes_entre_validas": sum(item["depois"].get("invertida", False) for item in validas),
+        "casos_com_sinal_apenas_na_saida": sum(
+            any(s["apenas_na_saida"] for s in item.get("rastreio_sinais", {}).values())
+            for item in validas
+        ),
         "atingiram_criterio": sum(item["atingiu_criterio"] for item in validas),
         "qualidade_aprovada": sum(atende_metas(q["ssim"], q["lpips"]) for q in qs),
         "ssim_medio": mean(q["ssim"] for q in qs) if qs else None,

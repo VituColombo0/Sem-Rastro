@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.3.2 usa composição multiescala e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
+> Protótipo do hackathon entre universidades. A versão 0.3.3 ajusta a composição ao contraste da entrada e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
 
 > [!CAUTION]
 > Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
@@ -81,10 +81,10 @@ Para regenerar e medir a distância perceptual, use o modo completo.
 .venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
 ```
 
-Exemplo de resultado abreviado da versão 0.3.2.
+Exemplo de resultado abreviado da versão 0.3.3.
 
 ```text
-gerada_00.png -> gerada_00.png | SSIM 0.9572 | LPIPS 0.0234 | processado_sem_confirmacao
+gerada_00.png -> gerada_00.png | SSIM 0.9635 | LPIPS 0.0195 | processado_sem_confirmacao
 ```
 
 O arquivo `relatorio.json` registra cada item. Confira também `resumo.json`. O estado `processado_sem_confirmacao` indica que os leitores disponíveis não sinalizaram a saída. A imagem pode conter marcas fora do alcance desses leitores.
@@ -113,16 +113,16 @@ Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são
 .venv/bin/python -m pytest -q -W error -p no:cacheprovider
 ```
 
-A suíte passou em 119 casos. Os testes de contrato simulam os modelos. As provas em GPU usam modelos reais e salvam parâmetros, medições e hashes em `dados/execucoes/`.
+A suíte passou em 128 casos. Os testes de contrato simulam os modelos. As provas em GPU usam modelos reais e salvam parâmetros, medições e hashes em `dados/execucoes/`.
 
-| Prova com dez fontes reservadas | Aprovados em 0.3.1 | Aprovados em 0.3.2 |
+| Prova final com dez fontes reservadas | Aprovados em 0.3.2 | Aprovados em 0.3.3 |
 |---|---:|---:|
-| RivaGAN | 9/10 | 10/10 |
-| Stable Signature | 8/10 | 9/10 |
-| TrustMark Q | 10/10 | 10/10 |
+| TrustMark Q | 9/10 | 10/10 |
+| RivaGAN | 8/9 | 8/9 |
+| Stable Signature | 7/7 | 7/7 |
 | DWT com mensagens novas | 10/10 | 10/10 |
 
-A versão 0.3.2 aprovou 39 dos 40 casos da prova nova. O leitor TrustMark sinalizou uma saída do grupo Stable Signature. Os 157 casos históricos válidos usados no ajuste passaram, incluindo as 18 imagens com duas marcas. Nas 200 saídas, o menor SSIM foi 0,850090 e o maior LPIPS foi 0,098959 em relação à entrada marcada. Consulte o [protocolo, as pendências e as limitações](docs/avaliacao.md).
+A versão 0.3.3 aprovou 35/36 casos válidos na prova final. O leitor de RivaGAN ainda reconheceu a mensagem em uma saída. Nos lotes usados para ajuste, o resultado foi 197/197 no histórico e 79/79 no lote complementar. A pendência de `0_037.png` foi resolvida. As 18 imagens originais passaram. Nas 320 saídas, o menor SSIM foi 0,850217 e o maior LPIPS foi 0,099403 em relação à entrada marcada. Consulte o [protocolo e as limitações](docs/avaliacao.md).
 
 ## Estrutura do projeto
 

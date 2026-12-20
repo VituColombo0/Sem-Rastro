@@ -1,5 +1,72 @@
 # Prova independente e fidelidade visual
 
+## Modo cego da versão 0.3.3
+
+A versão 0.3.3 resolveu a pendência da versão anterior em `0_037.png`. O histórico teve **197/197 aprovações**. No lote complementar, o resultado após o ajuste foi 79/79. Na prova final, o programa atingiu **35/36**. Esses números descrevem os casos válidos de cada lote.
+
+### Composição e avaliação
+
+Com SD-Turbo, o primeiro perfil passou a transferir menos detalhe do guia VAE. O ganho caiu de 0,76 para 0,72. A intensidade dos tons depende do contraste da entrada, medido pelo desvio padrão da luminância na resolução de trabalho. Até 16 níveis, o ganho é 1,00. Entre 16 e 24, ele cai de forma linear até 0,85. Acima de 24, fica em 0,85. No terceiro perfil, o ganho de cor passou de 1,05 para 0,95. Essas alterações valem para todas as entradas com guia.
+
+A seleção das propostas mantém três requisitos. A imagem precisa mudar, o SSIM deve superar 0,85 e o LPIPS-Alex v0.1 deve ficar abaixo de 0,10 em relação à entrada marcada. A ordem dos perfis é fixa. O modelo recebe apenas os pixels. Os leitores avaliam o PNG depois da escolha. Na bateria, o campo `rastreio_sinais` mostra se a referência sem a marca de teste ou a entrada marcada já acionava os leitores operacionais que sinalizaram a saída. Uma leitura isolada na saída continua reprovando o caso. Uma falha do leitor nunca conta como leitura negativa.
+
+### Resultados no PC do Rossi
+
+| Lote | Saídas | Válidos | Aprovados em 0.3.2 | Aprovados em 0.3.3 | Menor SSIM | Maior LPIPS |
+|---|---:|---:|---:|---:|---:|---:|
+| Inicial com duas marcas | 20 | 20 | 20 | 20 | 0,850217 | 0,088979 |
+| Prova de 0.3.0 repetida | 60 | 59 | 59 | 59 | 0,850249 | 0,097512 |
+| Prova de 0.3.1 repetida | 80 | 78 | 78 | 78 | 0,850898 | 0,096880 |
+| Prova de 0.3.2 repetida | 40 | 40 | 39 | 40 | 0,851238 | 0,097444 |
+| Complementar após ajuste | 80 | 79 | 75 | 79 | 0,850670 | 0,097291 |
+| Prova final | 40 | 36 | 34 | 35 | 0,857608 | 0,099403 |
+
+- Em `0_037.png`, o leitor de Stable Signature passou de 47 para 25 acertos em 48 bits. TrustMark Q e DWT deram resultado negativo no PNG. O SSIM foi 0,937783 e o LPIPS foi 0,043472.
+- As 18 pendências originais fazem parte do lote inicial. O resultado foi 18/18. Em `real_003.png`, o SSIM passou de 0,868267 para 0,854166 e o LPIPS de 0,074583 para 0,078236. As duas métricas pioraram nesse caso, dentro dos limites exigidos.
+- Na repetição do lote complementar, o RivaGAN recuperou 17 de 32 bits em `grass.png` e 17 de 32 em `gerada_006.png`. O leitor TrustMark Q deixou de sinalizar o segundo PNG.
+- A qualidade ficou dentro dos limites em 320 das 320 saídas. O menor SSIM foi 0,850217 e o maior LPIPS foi 0,099403. As médias foram 0,890585 e 0,048935, respectivamente. A referência das métricas é a entrada marcada.
+
+### Separação dos lotes
+
+Os quatro lotes históricos somaram 200 entradas. Usamos esses casos para comparar ajustes globais. Em seguida, uma primeira configuração com o ganho de detalhe reduzido aprovou **77 dos 79 casos válidos** do lote complementar. Naquele teste, em `grass.png`, o RivaGAN recuperou apenas 3 dos 32 bits na orientação esperada e 29 na orientação invertida. Em `gerada_006.png`, o TrustMark Q sinalizou apenas a saída do teste de RivaGAN. O controle sem marca de `moon.png` acionou o TrustMark Q, o que invalidou a entrada dessa família.
+
+Incorporamos o lote complementar ao ajuste de tons e cor. A tabela mostra a repetição com a configuração final. As linhas de histórico e de ajuste medem regressões. A prova final reservou outras dez fontes antes do último ajuste. Comparamos os pixels RGB após orientação e recorte para 512 × 512 e os hashes dos arquivos para verificar que as 120 fontes eram distintas. Cada uma das dez fontes finais gerou quatro entradas. A amostra tem dez fontes distintas e quatro observações pareadas por fonte. Os leitores e as famílias eram conhecidos e a chave do decodificador SD2 era fixa.
+
+| Prova final com dez fontes reservadas | Aprovados em 0.3.2 | Aprovados em 0.3.3 |
+|---|---:|---:|
+| TrustMark Q | 9/10 | 10/10 |
+| RivaGAN | 8/9 | 8/9 |
+| Stable Signature | 7/7 | 7/7 |
+| DWT com mensagens novas | 10/10 | 10/10 |
+
+O único caso válido pendente foi `gerada_000.png` no grupo RivaGAN da prova final.
+
+Excluímos os seguintes casos do cálculo de eficácia. Eles continuam na medição de qualidade.
+
+- Prova de 0.3.0 repetida, RivaGAN, `real_017.png`. Sinal inicial insuficiente com 26 de 32 bits.
+- Prova de 0.3.1 repetida, RivaGAN, `0_026.png`. Sinal inicial insuficiente com 25 de 32 bits.
+- Prova de 0.3.1 repetida, Stable Signature, `0_026.png`. Sinal inicial insuficiente com 40 de 48 bits.
+- Complementar após ajuste, TrustMark Q, `moon.png`. Controle positivo.
+- Prova final, Stable Signature, `cell.png`. Sinal inicial insuficiente com 22 de 48 bits.
+- Prova final, Stable Signature, `clock_motion.png`. Sinal inicial insuficiente com 24 de 48 bits.
+- Prova final, Stable Signature, `text.png`. Sinal inicial insuficiente com 37 de 48 bits.
+- Prova final, RivaGAN, `clock_motion.png`. Sinal inicial insuficiente com 27 de 32 bits.
+
+No teste de RivaGAN com `gerada_000.png`, a leitura direta do modelo confirmou 18 de 32 bits no controle, 32 na entrada e 28 na saída. A correspondência final foi de 87,5%, acima do limiar de 85%. A versão anterior também registrou 28 acertos no mesmo caso. A saída da versão 0.3.3 teve SSIM de 0,876753 e LPIPS de 0,055490. Na repetição histórica, `real_012.png` teve 27 de 32 acertos (84,375%). Um único bit separa essas classificações. A configuração ficou fixa durante toda a prova final.
+
+Reabrimos todos os PNGs, validamos a estrutura e recalculamos SSIM, LPIPS e as leituras operacionais. As entradas marcadas coincidiram byte a byte entre as versões. Na verificação adicional de Stable Signature, ONNX e TorchScript concordaram nas 240 classificações, com uma diferença na contagem de bits. Uma execução direta do modelo ONNX do RivaGAN confirmou as leituras das 80 entradas e das 80 saídas. Os 128 testes passaram e a bateria de desenvolvimento completou 100 processamentos em cinco modos. Os 20 PNGs do modo completo coincidiram com os da CLI. A API e a CLI produziram o mesmo PNG e as mesmas métricas no teste de integração. Uma leitura negativa só descreve o comportamento dos leitores avaliados.
+
+### Reprodução dos lotes adicionais
+
+Use o [ambiente de prova](#reprodução) e preserve os arquivos originais. O lote complementar utilizou dez exemplos distribuídos com scikit-image 0.26.0 (`astronaut.png`, `camera.png`, `chelsea.png`, `coffee.png`, `coins.png`, `grass.png`, `hubble_deep_field.jpg`, `moon.png`, `motorcycle_left.png` e `rocket.jpg`) e dez imagens de `bateria.rodar.gerar` com semente inicial 317072. O lote final utilizou cinco exemplos distintos (`brick.png`, `cell.png`, `clock_motion.png`, `gravel.png` e `text.png`) e cinco imagens com semente inicial 834111. A geração por GPU pode variar em outro ambiente. Os hashes e as sementes das mensagens fazem parte do protocolo.
+
+Reúna as 90 fontes anteriores em `dados/historicas` e, para a segunda chamada, as 110 fontes de desenvolvimento em `dados/ajuste`. Use um nome distinto por arquivo e mantenha cada lote em uma pasta separada.
+
+```bash
+.venv/bin/python -m bateria.prova dados/complementar --desenvolvimento dados/historicas --semente 2478c7b0a341f816c12a6ae7549069f2 --familias trustmark stable_signature rivagan dwt_novo
+.venv/bin/python -m bateria.prova dados/final --desenvolvimento dados/ajuste --semente bf8c24431fecfa36be5125f7fd58b9c1 --familias trustmark stable_signature rivagan dwt_novo
+```
+
 ## Modo cego da versão 0.3.2
 
 A versão 0.3.2 resolveu as dez pendências anteriores. Os 157 casos históricos válidos passaram. **A prova nova teve 39 aprovações em 40 casos**. O único resultado pendente foi uma detecção de TrustMark Q na saída de uma imagem de teste com Stable Signature.

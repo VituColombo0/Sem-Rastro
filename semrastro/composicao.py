@@ -47,9 +47,9 @@ def _aplicar(entrada, original, ajuste):
 # Limite RGB, ganho de detalhe, ganho de tons, cor, detalhe de cor e
 # compensação da deriva cromática. Os últimos perfis priorizam áreas lisas.
 _PERFIS_COM_GUIA = (
-    (22, 0.76, 1.00, 1.00, 1.90, 0.32),
+    (22, 0.72, 0.85, 1.00, 1.90, 0.32),
     (18, 0.57, 1.00, 1.02, 1.96, 0.36),
-    (14, 0.36, 1.00, 1.05, 2.00, 0.40),
+    (14, 0.36, 1.00, 0.95, 2.00, 0.40),
     (11, 0.27, 0.98, 1.10, 2.00, 0.40),
     (9, 0.15, 0.70, 1.10, 1.90, 0.50),
     (8, 0.10, 0.49, 1.30, 1.50, 0.60),
@@ -84,13 +84,21 @@ def _guiadas(entrada, original, delta, guia):
         guia = guia.resize(tamanho, Image.Resampling.LANCZOS)
     referencia = np.asarray(guia, dtype=np.float32) - original
     tons, detalhe, cor, alta, baixa = _bandas_guiadas(delta, referencia)
-    for limite, alto, medio, cromatico, fino, amplo in _PERFIS_COM_GUIA:
+    contraste = float(_luma(original).std())
+    # No perfil mais forte, preserve a variação de tons em cenas de baixo
+    # contraste. A transição é contínua em níveis de luminância de 8 bits.
+    transicao = min(1.0, max(0.0, (contraste - 16) / 8))
+    for indice, perfil in enumerate(_PERFIS_COM_GUIA):
+        limite, alto, medio, cromatico, fino, amplo = perfil
+        if indice == 0:
+            medio = 1.0 - (1.0 - medio) * transicao
         ajuste_cor = cor * cromatico + alta * fino - baixa * amplo
         ajuste = np.clip(ajuste_cor, -limite, limite) + detalhe * alto + tons * medio
         yield (
             _aplicar(entrada, original, ajuste),
             {
                 "metodo": "multiescala_vae",
+                "contraste_luma": contraste,
                 "limite_cor": limite,
                 "ganho_detalhe": alto,
                 "ganho_tons": medio,
