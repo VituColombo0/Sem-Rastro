@@ -18,7 +18,7 @@ class Regeneracao(Plugin):
             dev = "cuda" if torch.cuda.is_available() else "cpu"
             dt = torch.float16 if dev == "cuda" else torch.float32
             _PIPE[p["modelo"]] = AutoPipelineForImage2Image.from_pretrained(p["modelo"], torch_dtype=dt).to(dev)
-            _PIPE[p["modelo"]].enable_vae_tiling()  # imagens grandes sem estourar a memória
+            _PIPE[p["modelo"]].vae.enable_tiling()  # imagens grandes sem estourar a memória
         pipe = _PIPE[p["modelo"]]
         w, h = img.size
         f = min(1.0, p["max_lado"] / max(w, h))
