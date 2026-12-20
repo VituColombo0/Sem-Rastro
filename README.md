@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.3.3 ajusta a composição ao contraste da entrada e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
+> Protótipo do hackathon entre universidades. A versão 0.3.4 ajusta a composição ao contraste e à textura da entrada e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
 
 > [!CAUTION]
 > Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
@@ -81,7 +81,7 @@ Para regenerar e medir a distância perceptual, use o modo completo.
 .venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
 ```
 
-Exemplo de resultado abreviado da versão 0.3.3.
+Exemplo de resultado abreviado da versão 0.3.4.
 
 ```text
 gerada_00.png -> gerada_00.png | SSIM 0.9635 | LPIPS 0.0195 | processado_sem_confirmacao
@@ -113,16 +113,14 @@ Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são
 .venv/bin/python -m pytest -q -W error -p no:cacheprovider
 ```
 
-A suíte passou em 128 casos. Os testes de contrato simulam os modelos. As provas em GPU usam modelos reais e salvam parâmetros, medições e hashes em `dados/execucoes/`.
+A suíte passou em 136 casos. Os testes de contrato simulam os modelos. As provas em GPU usam modelos reais e salvam parâmetros, medições e hashes em `dados/execucoes/`.
 
-| Prova final com dez fontes reservadas | Aprovados em 0.3.2 | Aprovados em 0.3.3 |
+| Critério conjunto | Aprovados em 0.3.3 | Aprovados em 0.3.4 |
 |---|---:|---:|
-| TrustMark Q | 9/10 | 10/10 |
-| RivaGAN | 8/9 | 8/9 |
-| Stable Signature | 7/7 | 7/7 |
-| DWT com mensagens novas | 10/10 | 10/10 |
+| Casos históricos usados no ajuste | 311/312 | 312/312 |
+| Dez imagens inéditas com RivaGAN | 9/10 | 9/10 |
 
-A versão 0.3.3 aprovou 35/36 casos válidos na prova final. O leitor de RivaGAN ainda reconheceu a mensagem em uma saída. Nos lotes usados para ajuste, o resultado foi 197/197 no histórico e 79/79 no lote complementar. A pendência de `0_037.png` foi resolvida. As 18 imagens originais passaram. Nas 320 saídas, o menor SSIM foi 0,850217 e o maior LPIPS foi 0,099403 em relação à entrada marcada. Consulte o [protocolo e as limitações](docs/avaliacao.md).
+Em `gerada_000.png` da prova anterior, a leitura de RivaGAN caiu de 28 para 25 acertos em 32 bits. Na prova inédita, o RivaGAN ficou abaixo do limiar nas dez saídas. O TrustMark Q sinalizou uma saída nas duas versões. As 330 saídas cumpriram SSIM acima de 0,85 e LPIPS abaixo de 0,10 em relação à entrada marcada. Consulte o [protocolo e as limitações](docs/avaliacao.md).
 
 ## Estrutura do projeto
 

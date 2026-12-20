@@ -1,5 +1,59 @@
 # Prova independente e fidelidade visual
 
+## Modo cego da versão 0.3.4
+
+A versão 0.3.4 resolveu o caso `gerada_000.png` da prova de 0.3.3. Os 312 casos históricos válidos passaram. Em dez fontes inéditas, o RivaGAN ficou abaixo do limiar nas dez saídas. O critério conjunto aprovou 9/10 porque o TrustMark Q sinalizou uma saída em ambas as versões.
+
+### Imagem que motivou o ajuste
+
+Usamos a entrada marcada com SHA-256 `fb6b6249da1b2da50d8109b87de2dfc3eead18929d96638262fb113dee54575c`. Existem outras imagens chamadas `gerada_000.png`. A CLI, a API e a bateria receberam os mesmos pixels sob três nomes diferentes e entregaram o mesmo PNG. Seu SHA-256 é `efab227fa41511d3123c88b7c4c84c4693c42b76e526e368db74d338d7445e16`.
+
+| Arquivo | Acertos do RivaGAN | SSIM | LPIPS |
+|---|---:|---:|---:|
+| Controle sem inserção | 18/32 | — | — |
+| Entrada marcada | 32/32 | — | — |
+| Saída de 0.3.3 | 28/32 | 0,876753 | 0,055490 |
+| Saída de 0.3.4 | 25/32 | 0,869704 | 0,056849 |
+
+O limiar de 85% exige pelo menos 28 acertos em 32 bits. A prova também reprova a mensagem invertida com esse grau de correspondência. A saída de 0.3.4 ficou em 78,125% na leitura direta e 21,875% na invertida. Os leitores operacionais de TrustMark Q e DWT ficaram negativos. As duas métricas de qualidade perderam margem nessa imagem e cumpriram os limites estritos contra a entrada marcada.
+
+### Como a composição mudou
+
+O modo cego com guia VAE mede a textura pela raiz da média dos quadrados das diferenças de luminância entre pixels vizinhos. Os eixos horizontal e vertical têm o mesmo peso. A escala é de 8 bits. O perfil registra o valor em `textura_luma`.
+
+Em entradas com pouca textura, o programa testa uma opção adicional antes da sequência anterior. Transfere até 0,10 do ganho de detalhe cromático para o ganho de cor. A soma permanece constante. A transferência é máxima até quatro níveis, cai linearmente entre quatro e seis e desaparece a partir de seis. A imagem em análise mediu 3,991879. A opção usa a mesma difusão e o mesmo guia. Se a opção falhar em algum limite de qualidade, a sequência anterior continua disponível.
+
+A seleção exige mudança de pixels, SSIM acima de 0,85 e LPIPS-Alex v0.1 abaixo de 0,10. Os leitores de marcas só recebem o resultado depois da escolha. Os nomes, mensagens e referências sem inserção ficam fora da composição.
+
+### Regressão e prova independente
+
+| Lote | Saídas | Válidos | Aprovados em 0.3.3 | Aprovados em 0.3.4 | Menor SSIM | Maior LPIPS |
+|---|---:|---:|---:|---:|---:|---:|
+| Inicial com duas marcas | 20 | 20 | 20 | 20 | 0,850217 | 0,088979 |
+| Prova de 0.3.0 | 60 | 59 | 59 | 59 | 0,850249 | 0,097512 |
+| Prova de 0.3.1 | 80 | 78 | 78 | 78 | 0,850898 | 0,096880 |
+| Prova de 0.3.2 | 40 | 40 | 40 | 40 | 0,851238 | 0,097444 |
+| Complementar de 0.3.3 | 80 | 79 | 79 | 79 | 0,850670 | 0,097291 |
+| Prova de 0.3.3 | 40 | 36 | 35 | 36 | 0,857608 | 0,099403 |
+| RivaGAN inédita | 10 | 10 | 9 | 9 | 0,853070 | 0,077381 |
+
+Os seis primeiros lotes orientaram o ajuste global. As 320 entradas marcadas coincidiram byte a byte entre as versões, incluindo as 18 imagens originais. A composição mudou 37 das 320 saídas. As oito exclusões históricas continuaram fora do denominador de eficácia pelos motivos documentados na versão anterior. Todas as 330 saídas entraram na análise de qualidade. O menor SSIM foi 0,850217 e o maior LPIPS foi 0,099403.
+
+Reservamos dez fontes novas com mensagens diferentes para a prova adicional de RivaGAN. Conferimos a ausência de duplicatas pelos hashes de arquivo e pelos pixels normalizados de 130 fontes. Após a primeira rodada, um teste separado da CLI e da API com `gerada_00.png` apontou uma nova leitura de TrustMark Q. Reduzimos o limite superior da transição de oito para seis níveis e repetimos todos os lotes. A saída da integração voltou a coincidir byte a byte com a de 0.3.3. Os resultados da prova adicional já eram conhecidos nessa repetição. O ajuste usou o caso de integração. As dez novas entradas mantiveram os mesmos vereditos. Em `gerada_009.png` do lote inédito, o RivaGAN recuperou 15 de 32 bits nas duas versões. O leitor de TrustMark Q sinalizou apenas o PNG de saída. Esse resultado continua pendente e a leitura isolada não determina a origem do sinal.
+
+Nos sete lotes, o leitor específico de RivaGAN deu negativo sem inversão em 87 dos 87 pares válidos dessa família. O critério conjunto aprovou 86/87 desses pares e 321/322 dos casos válidos de todas as famílias. A execução direta do modelo ONNX confirmou as contagens das 90 entradas e 90 saídas, incluindo os casos excluídos. ONNX e TorchScript concordaram nas 240 classificações de Stable Signature. Esses resultados valem para os leitores e os arquivos testados.
+
+Os 136 testes automatizados passaram. A bateria de desenvolvimento completou 100 processamentos em cinco modos. Os 20 PNGs do modo completo coincidiram com os da CLI.
+
+### Reprodução da prova adicional
+
+Use o [ambiente de prova](#reprodução) e os pesos locais. Geramos as dez fontes com SD-Turbo em uma RTX 5070. A geração pode variar em outro ambiente. Para repetir a medição exata, use as fontes originais e confira os hashes do protocolo. A pasta de desenvolvimento deve reunir as 120 fontes anteriores com nomes distintos.
+
+```bash
+.venv/bin/python -c "from pathlib import Path; from bateria.rodar import gerar; gerar(10, Path('dados/ineditas034'), 410123)"
+.venv/bin/python -m bateria.prova dados/ineditas034 --desenvolvimento dados/historicas --semente 36d494d876d9d85260734a80d40b20dd --familias rivagan
+```
+
 ## Modo cego da versão 0.3.3
 
 A versão 0.3.3 resolveu a pendência da versão anterior em `0_037.png`. O histórico teve **197/197 aprovações**. No lote complementar, o resultado após o ajuste foi 79/79. Na prova final, o programa atingiu **35/36**. Esses números descrevem os casos válidos de cada lote.

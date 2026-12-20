@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from semrastro import detectores
-from semrastro.composicao import propostas
+from semrastro.composicao import _textura, propostas
 from semrastro.pipeline import COMPLETO, executar
 from semrastro.plugins import Resultado
 from semrastro.plugins.garantido import Cego
@@ -99,7 +99,52 @@ def test_contraste_regula_tons_apenas_no_primeiro_perfil(contraste, ganho):
     difusao.putpixel((32, 32), (0, 0, 0))
     opcoes = propostas(foto, difusao, foto)
     _, primeiro = next(opcoes)
-    _, segundo = next(opcoes)
     assert primeiro["contraste_luma"] == pytest.approx(contraste)
     assert primeiro["ganho_tons"] == pytest.approx(ganho)
+    segundo = next(p for _, p in opcoes if p["limite_cor"] != primeiro["limite_cor"])
+    assert segundo["limite_cor"] == 18
     assert segundo["ganho_tons"] == 1.0
+
+
+@pytest.mark.parametrize(
+    "passo,cor", [(0, 1.1), (4, 1.1), (5, 1.05), (6, 1.0), (7, 1.0), (24, 1.0)]
+)
+def test_textura_redistribui_cor_sem_amplificar_detalhe(passo, cor):
+    tabuleiro = np.indices((64, 64)).sum(axis=0) % 2
+    foto = Image.fromarray((100 + passo * tabuleiro).astype(np.uint8)).convert("RGB")
+    guia = foto.copy()
+    guia.paste((124, 91, 94), (10, 10, 50, 50))
+    opcoes = propostas(foto, guia, guia)
+    _, primeiro = next(opcoes)
+    _, segundo = next(opcoes)
+    assert primeiro["textura_luma"] == pytest.approx(passo, abs=1e-5)
+    assert primeiro["ganho_cor"] == pytest.approx(cor)
+    assert primeiro["ganho_cor_fina"] + primeiro["ganho_cor"] == pytest.approx(2.9)
+    if passo < 6:
+        assert segundo["limite_cor"] == primeiro["limite_cor"]
+        assert segundo["ganho_cor"] == 1.0
+        assert segundo["ganho_cor_fina"] == 1.9
+    else:
+        assert segundo["limite_cor"] == 18
+
+
+def test_textura_eixos_e_imagens_estreitas():
+    rampa = np.array([[9, 5, 1]], dtype=np.float32)
+    assert _textura(rampa) == _textura(rampa.T) == 4.0
+    assert _textura(rampa[:, :1]) == 0.0
+    assert _textura(np.vstack([rampa, rampa])) == pytest.approx(np.sqrt(8))
+
+
+def test_cor_suave_reprovada_recupera_opcao_anterior(completo_simulado):
+    foto = Image.new("RGB", (64, 64), (120, 120, 120))
+    guia = foto.copy()
+    guia.paste((126, 118, 115), (8, 8, 56, 56))
+    with (
+        patch.object(Regeneracao, "aplicar", return_value=Resultado(guia, guia=guia)) as gerar,
+        patch("semrastro.plugins.garantido.lpips", side_effect=[0.10, 0.06]),
+    ):
+        resultado = Cego().aplicar(foto)
+    gerar.assert_called_once()
+    assert resultado.relatorio["indice_selecionado"] == 1
+    assert [t["ganho_cor"] for t in resultado.relatorio["tentativas"]] == [1.1, 1.0]
+    assert resultado.relatorio["perfil"]["limite_cor"] == 22

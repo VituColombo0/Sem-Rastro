@@ -12,7 +12,7 @@ from .regeneracao import Regeneracao
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.3"
+    versao = "0.3.4"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],

@@ -78,20 +78,41 @@ def _bandas_guiadas(delta, referencia):
     return tons, detalhe, cor, cor - _suavizar(cor, 0.7), _suavizar(cor, 4)
 
 
+def _textura(luma):
+    """Valor RMS das diferenças entre vizinhos, com o mesmo peso por eixo."""
+    energias = []
+    for eixo in (0, 1):
+        if luma.shape[eixo] > 1:
+            diferenca = np.diff(luma, axis=eixo)
+            energias.append(np.mean(diferenca * diferenca))
+    return float(np.sqrt(np.mean(energias))) if energias else 0.0
+
+
+def _perfis_guiados(contraste, textura):
+    # A intensidade dos tons depende do contraste global. A distribuição
+    # da correção de cor considera a variação local, em níveis de 8 bits.
+    transicao = min(1.0, max(0.0, (contraste - 16) / 8))
+    parcela = 0.10 * min(1.0, max(0.0, (6 - textura) / 2))
+    limite, alto, medio, cromatico, fino, amplo = _PERFIS_COM_GUIA[0]
+    medio = 1.0 - (1.0 - medio) * transicao
+    if parcela > 0:
+        # Reforce a cor suave sem aumentar a soma dos ganhos de cor.
+        yield limite, alto, medio, cromatico + parcela, fino - parcela, amplo
+    # Mantenha a primeira opção anterior caso a nova exceda as metas.
+    yield limite, alto, medio, cromatico, fino, amplo
+    yield from _PERFIS_COM_GUIA[1:]
+
+
 def _guiadas(entrada, original, delta, guia):
     tamanho = (original.shape[1], original.shape[0])
     if guia.size != tamanho:
         guia = guia.resize(tamanho, Image.Resampling.LANCZOS)
     referencia = np.asarray(guia, dtype=np.float32) - original
     tons, detalhe, cor, alta, baixa = _bandas_guiadas(delta, referencia)
-    contraste = float(_luma(original).std())
-    # No perfil mais forte, preserve a variação de tons em cenas de baixo
-    # contraste. A transição é contínua em níveis de luminância de 8 bits.
-    transicao = min(1.0, max(0.0, (contraste - 16) / 8))
-    for indice, perfil in enumerate(_PERFIS_COM_GUIA):
-        limite, alto, medio, cromatico, fino, amplo = perfil
-        if indice == 0:
-            medio = 1.0 - (1.0 - medio) * transicao
+    luma = _luma(original)
+    contraste = float(luma.std())
+    textura = _textura(luma)
+    for limite, alto, medio, cromatico, fino, amplo in _perfis_guiados(contraste, textura):
         ajuste_cor = cor * cromatico + alta * fino - baixa * amplo
         ajuste = np.clip(ajuste_cor, -limite, limite) + detalhe * alto + tons * medio
         yield (
@@ -99,6 +120,7 @@ def _guiadas(entrada, original, delta, guia):
             {
                 "metodo": "multiescala_vae",
                 "contraste_luma": contraste,
+                "textura_luma": textura,
                 "limite_cor": limite,
                 "ganho_detalhe": alto,
                 "ganho_tons": medio,
