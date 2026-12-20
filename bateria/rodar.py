@@ -9,7 +9,7 @@ from PIL import Image
 from semrastro.pipeline import processar
 from semrastro import detectores as D
 
-COMBOS = [["metadados"], ["metadados", "ruido_camera"], ["metadados", "regeneracao"], ["metadados", "regeneracao", "ruido_camera"]]
+COMBOS = [["garantido"], ["metadados"], ["metadados", "ruido_camera"], ["metadados", "regeneracao"], ["metadados", "regeneracao", "ruido_camera"]]
 
 def gerar(n, pasta):
     import torch
@@ -26,20 +26,20 @@ def main():
     if a.gerar: gerar(a.gerar, pasta)
     res = []
     for f in sorted(pasta.glob("*.png")) + sorted(pasta.glob("*.jp*g")):
-        orig = D.inserir_marca_dwt(Image.open(f))
-        base = D.marca_dwt(orig)
+        orig = D.inserir_marca_dwt(D.inserir_trustmark(Image.open(f).convert("RGB")))
+        base = D.marca_dwt(orig); tm_antes = D.trustmark(orig)["trustmark"]
         for c in COMBOS:
             t = time.time(); out, rel = processar(orig, c); dt = time.time() - t
             res.append({"arquivo": f.name, "etapas": "+".join(c), "marca_antes": base["bits_ok_pct"], "marca_depois": D.marca_dwt(out)["bits_ok_pct"],
-                        "metadados_depois": rel["depois"]["tem_metadados"], **rel["qualidade"], "segundos": round(dt, 2)})
+                        "metadados_depois": rel["depois"]["tem_metadados"], "trustmark_antes": tm_antes, "trustmark_depois": D.trustmark(out)["trustmark"], "arquivo_limpo": rel["arquivo_final"]["limpo"], **rel["qualidade"], "segundos": round(dt, 2)})
     Path("dados/bateria.json").write_text(json.dumps(res, indent=2, ensure_ascii=False))
-    print(f"{'etapas':38} {'marca antes':>11} {'depois':>7} {'removida':>9} {'SSIM':>6} {'PSNR':>6} {'s/img':>6}")
+    print(f"{'etapas':38} {'marca antes':>11} {'depois':>7} {'removida':>9} {'SSIM':>6} {'PSNR':>6} {'s/img':>6} {'TrustMark':>10} {'arq.limpo':>9}")
     for c in COMBOS:
         r = [x for x in res if x["etapas"] == "+".join(c)]
         if not r: continue
         m = lambda k: sum(x[k] for x in r) / len(r)
         rem = sum(x["marca_depois"] < 85 for x in r) / len(r) * 100
-        print(f"{'+'.join(c):38} {m('marca_antes'):10.1f}% {m('marca_depois'):6.1f}% {rem:8.0f}% {m('ssim'):6.3f} {m('psnr'):6.1f} {m('segundos'):6.2f}")
+        print(f"{'+'.join(c):38} {m('marca_antes'):10.1f}% {m('marca_depois'):6.1f}% {rem:8.0f}% {m('ssim'):6.3f} {m('psnr'):6.1f} {m('segundos'):6.2f} {sum(x['trustmark_antes'] for x in r):>3}->{sum(x['trustmark_depois'] for x in r):<3}/{len(r):<2} {sum(x['arquivo_limpo'] for x in r):>5}/{len(r)}")
 
 if __name__ == "__main__":
     main()

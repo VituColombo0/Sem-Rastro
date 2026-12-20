@@ -3,10 +3,10 @@ name = "semrastro"
 version = "0.1.0"
 description = "Remove metadados e marcas d'água de conteúdo gerado por IA, com plugins e bateria de testes"
 requires-python = ">=3.10"
-dependencies = ["pillow>=10", "numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9", "scikit-image>=0.22", "invisible-watermark>=0.2", "opencv-python-headless>=4.8", "c2pa-python>=0.39"]
+dependencies = ["pillow>=10", "numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9", "scikit-image>=0.22", "invisible-watermark>=0.2", "opencv-python-headless>=4.8", "c2pa-python>=0.39", "pillow-heif>=0.16"]
 
 [project.optional-dependencies]
-difusao = ["torch", "diffusers>=0.27", "transformers", "accelerate"]
+difusao = ["torch", "diffusers>=0.27", "transformers", "accelerate", "trustmark>=0.6"]
 dev = ["pytest>=8"]
 
 [project.scripts]

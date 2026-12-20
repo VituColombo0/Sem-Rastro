@@ -28,3 +28,11 @@ def test_detector_marca_dwt():
 def test_sem_metadados_apos_ruido():
     _, rel = processar(imagem_com_metadados(), ["ruido_camera"])
     assert not rel["depois"]["tem_metadados"]
+
+def test_rotacao_exif_aplicada():
+    import io
+    img = Image.new("RGB", (40, 20), (10, 200, 10))
+    exif = img.getexif(); exif[0x0112] = 6  # rotacionar 90°
+    b = io.BytesIO(); img.save(b, "JPEG", exif=exif); b.seek(0)
+    nova, rel = processar(Image.open(b), ["metadados"])
+    assert nova.size == (20, 40) and rel["arquivo_final"]["limpo"]

@@ -53,3 +53,25 @@ def parece_ia(img: Image.Image, modelo: str = "umm-maybe/AI-image-detector") -> 
     saida = _CLASSIF[modelo](img.convert("RGB"))
     p = next((s["score"] for s in saida if s["label"].lower() in ("artificial", "fake", "ai")), None)
     return {"prob_ia": round(float(p), 3) if p is not None else None}
+
+_TM = {}
+
+def trustmark(img: Image.Image) -> dict:
+    """Detecta às cegas a marca d'água TrustMark (Adobe, código aberto)."""
+    from trustmark import TrustMark
+    if "tm" not in _TM:
+        _TM["tm"] = TrustMark(verbose=False, model_type="Q")
+    _, presente, _ = _TM["tm"].decode(img.convert("RGB"))
+    return {"trustmark": bool(presente)}
+
+def inserir_trustmark(img: Image.Image, texto: str = "semrastro") -> Image.Image:
+    trustmark(img)
+    return _TM["tm"].encode(img.convert("RGB"), texto)
+
+def verificar_arquivo(dados: bytes) -> dict:
+    """Confere o arquivo final byte a byte: sem C2PA, EXIF, XMP, IPTC nem blocos de texto PNG."""
+    import io
+    marcadores = {"xmp": b"http://ns.adobe.com/xap", "exif": b"Exif\x00\x00", "c2pa_jumbf": b"jumb", "c2pa": b"c2pa",
+                  "iptc": b"Photoshop 3.0", "png_texto": b"tEXt", "png_itxt": b"iTXt", "png_ztxt": b"zTXt"}
+    achados = sorted(k for k, m in marcadores.items() if m in dados)
+    return {"limpo": not achados and not c2pa_bytes(dados, "image/png")["c2pa"], "achados": achados}
