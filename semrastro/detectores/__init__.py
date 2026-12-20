@@ -32,3 +32,24 @@ def marca_dwt(img: Image.Image, texto: str = MARCA_TESTE) -> dict:
     got = np.unpackbits(np.frombuffer(bytes(lido), np.uint8))[: len(esp)]
     acerto = float((esp == got).mean() * 100)
     return {"bits_ok_pct": round(acerto, 1), "marca_presente": acerto >= 85}
+
+def c2pa_bytes(dados: bytes, mime: str = "image/jpeg") -> dict:
+    """Procura manifesto C2PA (Content Credentials) no arquivo."""
+    import io, c2pa
+    try:
+        c2pa.Reader(mime, io.BytesIO(dados))
+        return {"c2pa": True}
+    except Exception:
+        return {"c2pa": False}
+
+_CLASSIF = {}
+
+def parece_ia(img: Image.Image, modelo: str = "umm-maybe/AI-image-detector") -> dict:
+    """Probabilidade de 'imagem gerada por IA' segundo um classificador aberto (precisa do extra [difusao])."""
+    from transformers import pipeline
+    if modelo not in _CLASSIF:
+        import torch
+        _CLASSIF[modelo] = pipeline("image-classification", model=modelo, device=0 if torch.cuda.is_available() else -1)
+    saida = _CLASSIF[modelo](img.convert("RGB"))
+    p = next((s["score"] for s in saida if s["label"].lower() in ("artificial", "fake", "ai")), None)
+    return {"prob_ia": round(float(p), 3) if p is not None else None}
