@@ -24,3 +24,7 @@ def test_detector_marca_dwt():
     rng = np.random.default_rng(0)
     img = Image.fromarray(rng.integers(0, 255, (256, 256, 3), dtype=np.uint8))
     assert D.marca_dwt(D.inserir_marca_dwt(img))["marca_presente"]
+
+def test_sem_metadados_apos_ruido():
+    _, rel = processar(imagem_com_metadados(), ["ruido_camera"])
+    assert not rel["depois"]["tem_metadados"]
