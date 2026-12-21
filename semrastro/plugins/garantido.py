@@ -30,14 +30,27 @@ def _atenuacao(perfil, ssim, distancia):
     faixa = META_SSIM + 0.005
     estrutural = 0.016 * rampa((faixa - ssim) / (faixa - META_SSIM))
     # Evite somar a correção inteira à proteção de bordas de alto contraste.
-    margem = rampa((72 - perfil["contraste_luma"]) / 12)
-    return margem * max(perceptual, estrutural)
+    contraste = perfil["contraste_luma"]
+    margem = rampa((72 - contraste) / 12)
+    base = margem * max(perceptual, estrutural)
+    if perfil["limite_cor"] != 22:
+        return base
+
+    # No perfil mais forte, bordas e texturas densas podem justificar um
+    # recuo mesmo quando a margem original é zero. Use o maior dos sinais
+    # de luminância, em níveis de 8 bits, sem acumular duas correções.
+    textura = rampa((perfil.get("textura_luma", 0.0) - 12) / 4)
+    bordas = rampa((contraste - 96) / 16)
+    # Preserve a proteção estrutural junto ao piso e evite mexer em cenas
+    # que já têm distância perceptual pequena.
+    peso = max(textura, bordas) * rampa((distancia - 0.035) / 0.005) * rampa((ssim - faixa) / 0.005)
+    return base * (1 - peso) + 0.016 * peso
 
 
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.7"
+    versao = "0.3.8"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],

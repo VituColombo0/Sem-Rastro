@@ -1,5 +1,78 @@
 # Prova independente e fidelidade visual
 
+## Modo cego da versão 0.3.8
+
+As quatro pendências da prova de 0.3.7 envolviam três imagens. Em cada caso, o TrustMark Q sinalizava o PNG gerado na GPU. A versão 0.3.8 passou nos quatro casos com processamento integral em ambos os dispositivos.
+
+### Leitura dos quatro casos
+
+A coluna de processamento indica onde a difusão e a avaliação perceptual rodaram. A coluna seguinte identifica quais leitores sinalizaram a saída anterior. SSIM e LPIPS comparam a entrada marcada com a saída de 0.3.8. Cada PNG passou por três releituras na RTX 5070 e nove no Core Ultra 9 285K, com uma, duas e quatro threads.
+
+| Foto | Marca inserida | Processamento | Leitor positivo em 0.3.7 | SSIM | LPIPS | Releituras positivas em 0.3.8 |
+|---|---|---|---|---:|---:|---:|
+| `gerada_008.png` | TrustMark Q | CPU | Nenhum | 0,934103 | 0,039063 | 0/12 |
+| `gerada_008.png` | TrustMark Q | GPU | GPU | 0,934749 | 0,039683 | 0/12 |
+| `bsds_167062.jpg` | RivaGAN | CPU | Nenhum | 0,894387 | 0,051249 | 0/12 |
+| `bsds_167062.jpg` | RivaGAN | GPU | GPU | 0,895245 | 0,051264 | 0/12 |
+| `bsds_229036.jpg` | RivaGAN | CPU | Nenhum | 0,864932 | 0,087309 | 0/12 |
+| `bsds_229036.jpg` | RivaGAN | GPU | CPU | 0,865584 | 0,087530 | 0/12 |
+| `gerada_008.png` | DWT | CPU | Nenhum | 0,874780 | 0,055955 | 0/12 |
+| `gerada_008.png` | DWT | GPU | CPU e GPU | 0,875205 | 0,055053 | 0/12 |
+
+Todas as marcas inseridas foram confirmadas nas entradas. Só a entrada com TrustMark Q deu positivo para esse leitor. Nenhuma imagem de controle deu positivo para Q. Um sinal de Q em um ensaio com outra marca reprova a saída no critério conjunto, mesmo sem identificação da origem.
+
+Em três das quatro saídas geradas na GPU, o SSIM aumentou e o LPIPS caiu em relação a 0.3.7. Em `gerada_008.png` com TrustMark Q, o SSIM passou de 0,934841 para 0,934749 e o LPIPS de 0,039648 para 0,039683. Apesar da pequena queda de fidelidade entre versões, as duas medidas ficaram dentro dos limites.
+
+### Ajuste e protocolo
+
+O ajuste usa a textura e o contraste da luminância já medidos na entrada. Somente no perfil mais forte, o programa interpola a atenuação anterior em direção a 1,6% conforme aumentam a textura ou o contraste. O peso depende ainda do SSIM e do LPIPS da primeira proposta aprovada. O programa só troca essa proposta se, após o arredondamento, o SSIM subir e o LPIPS cair. Veja os [intervalos e os campos do relatório](operacao.md#limites-do-modo-completo).
+
+O plugin produz os pixels antes da leitura de marcas. Os resultados dos leitores na bateria anterior orientaram a escolha dos parâmetros globais. Por isso, as 930 entradas anteriores contam como regressão. A prova inédita ficou separada até o registro dos hashes do código.
+
+### Resultados no PC do Rossi
+
+A tabela cobre o processamento na GPU. Os leitores de TrustMark Q e o LPIPS-Alex v0.1 rodaram nos dois dispositivos sobre cada PNG. Os extremos incluem as entradas excluídas da eficácia e a maior medida de LPIPS nas conferências. Os testes exigiram SSIM maior que 0,85, LPIPS menor que 0,10, pixels alterados, PNG íntegro e leituras negativas, inclusive para mensagens invertidas nos testes por bits.
+
+| Grupo | Processadas | Excluídas | 0.3.7 | 0.3.8 | SSIM mínimo | LPIPS máximo |
+|---|---:|---:|---:|---:|---:|---:|
+| Histórico | 370 | 8 | 362/362 | 362/362 | 0,850249 | 0,098952 |
+| Bateria ampliada | 400 | 5 | 395/395 | 395/395 | 0,852934 | 0,099921 |
+| Prova de 0.3.6 | 80 | 0 | 80/80 | 80/80 | 0,854228 | 0,096380 |
+| Prova de 0.3.7 | 80 | 2 | 74/78 | 78/78 | 0,854434 | 0,099156 |
+| Regressão total | 930 | 15 | 911/915 | 915/915 | 0,850249 | 0,099921 |
+| Prova inédita | 80 | 3 | 74/77 | 74/77 | 0,854424 | 0,099728 |
+
+O teste conferiu os hashes das entradas e saídas anteriores. Das 930 saídas, 160 mudaram entre versões. As 18 pendências do lote original passaram novamente. Nenhuma das 911 entradas anteriormente aprovadas regrediu. As 15 exclusões seguem os mesmos controles de validade da versão anterior.
+
+A CPU processou as três imagens com quatro marcas cada (12/12) e os 18 casos críticos de versões anteriores (18/18). O SSIM mínimo foi 0,854787 e o LPIPS máximo nas conferências foi 0,094889. Esses casos já fazem parte da regressão na GPU. A CLI e a API reproduziram byte a byte as 22 saídas testadas por essas interfaces, inclusive com nomes de arquivos trocados.
+
+### Prova com novas fontes
+
+O sorteio selecionou dez das 30 fotos ainda disponíveis do conjunto de teste do [BSDS300 de Berkeley](https://www2.eecs.berkeley.edu/Research/Projects/CS/vision/bsds/), em ordem de SHA-256 de `chave/caminho`, com a chave `308517b5532087fdb6a31a47b60b538f`. A amostra também incluiu dez imagens geradas com SD-Turbo a partir da semente `8826832`. O teste comparou os hashes dos arquivos e dos pixels em 512 × 512 com as 280 fontes anteriores. As duas versões processaram as mesmas entradas marcadas com a semente `31199ee4592ea281cc6842e310924754`.
+
+| Família | 0.3.7 | 0.3.8 |
+|---|---:|---:|
+| TrustMark Q | 17/17 | 17/17 |
+| Stable Signature | 19/20 | 19/20 |
+| RivaGAN | 19/20 | 19/20 |
+| DWT | 19/20 | 19/20 |
+
+A prova excluiu três entradas da família TrustMark Q porque o leitor já sinalizava as imagens de controle de `bsds_108070.jpg`, `gerada_003.png` e `gerada_008.png`. Entre os 77 casos válidos, as duas versões falharam nos mesmos três. Em dois deles, as versões produziram PNGs idênticos.
+
+A última coluna mostra o resultado da repetição com todo o processamento na CPU. O resultado original na GPU permanece no cálculo.
+
+| Foto | Marca inserida | Motivo | SSIM na GPU | LPIPS na GPU | Repetição na CPU |
+|---|---|---|---:|---:|---|
+| `gerada_000.png` | Stable Signature | TrustMark Q na CPU e na GPU | 0,898436 | 0,042984 | Passou |
+| `gerada_008.png` | RivaGAN | Inversão | 0,865312 | 0,085132 | Passou |
+| `bsds_19021.jpg` | DWT | TrustMark Q na CPU e na GPU | 0,859753 | 0,095899 | Passou |
+
+O TrustMark Q sinalizou as saídas de `gerada_000.png` e `bsds_19021.jpg` em todas as 12 releituras de cada PNG. Controles e entradas marcadas ficaram negativos para Q nesses dois casos. Para a nova `gerada_008.png` com RivaGAN, o leitor acertou 4 dos 32 bits. A inversão acertou 28 de 32 e excedeu o limiar de 85%. A repetição com processamento na CPU acertou 6 bits, com 26 de 32 após a inversão.
+
+Os nomes das imagens geradas se repetem entre lotes. A fonte de `gerada_008.png` das quatro pendências tem SHA-256 iniciado por `52fbf2cc9c25`. A imagem homônima da nova amostra tem prefixo `a157bd643aea`.
+
+Os resultados descrevem as amostras, os modelos e os leitores avaliados. Leituras negativas não garantem a ausência de outras marcas.
+
 ## Modo cego da versão 0.3.7
 
 As duas pendências de 0.3.6 passaram em 0.3.7. As saídas geradas na CPU já tinham leitura negativa. O problema aparecia nas saídas geradas na GPU. Na primeira foto, os dois leitores de TrustMark Q davam positivo. Na segunda, só o leitor da GPU detectava sinal.

@@ -257,6 +257,45 @@ def test_refinamentos_sobrepostos_nao_somam_atenuacoes():
     assert _atenuacao(perfil, 0.8545, 0.04) == pytest.approx(0.004)
 
 
+@pytest.mark.parametrize(
+    "textura,contraste,fator",
+    [
+        (12, 48, 0),
+        (14, 48, 0.008),
+        (16, 48, 0.016),
+        (6, 96, 0),
+        (6, 104, 0.008),
+        (6, 112, 0.016),
+        (14, 104, 0.008),
+        (40, 120, 0.016),
+    ],
+)
+def test_textura_e_contraste_compartilham_o_mesmo_refinamento(textura, contraste, fator):
+    perfil = dict(
+        metodo="multiescala_vae", limite_cor=22, textura_luma=textura, contraste_luma=contraste
+    )
+    assert _atenuacao(perfil, 0.88, 0.08) == pytest.approx(fator)
+    for limite in (18, 14, 11):
+        assert _atenuacao({**perfil, "limite_cor": limite}, 0.88, 0.08) == 0
+
+
+@pytest.mark.parametrize(
+    "ssim,distancia,fator",
+    [
+        (0.8525, 0.08, 0.008),
+        (0.855, 0.08, 0.0),
+        (0.8575, 0.08, 0.008),
+        (0.86, 0.08, 0.016),
+        (0.93, 0.035, 0.018),
+        (0.93, 0.0375, 0.017),
+        (0.93, 0.040, 0.016),
+    ],
+)
+def test_perfil_texturizado_interpola_sem_somar_a_margem_anterior(ssim, distancia, fator):
+    perfil = dict(metodo="multiescala_vae", limite_cor=22, textura_luma=20, contraste_luma=48)
+    assert _atenuacao(perfil, ssim, distancia) == pytest.approx(fator)
+
+
 @pytest.mark.parametrize("distancia", [0.08, 0.10])
 def test_margem_estrutural_respeita_os_limites_e_o_guia(completo_simulado, distancia):
     foto, difusao, guia = cena()
