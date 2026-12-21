@@ -296,6 +296,70 @@ def test_perfil_texturizado_interpola_sem_somar_a_margem_anterior(ssim, distanci
     assert _atenuacao(perfil, ssim, distancia) == pytest.approx(fator)
 
 
+@pytest.mark.parametrize(
+    "ssim,forte,moderado",
+    [
+        (0.895, 0.004, 0.004),
+        (0.8975, 0.0075, 0.004),
+        (0.900, 0.018, 0.004),
+        (0.905, 0.018, 0.011),
+        (0.910, 0.018, 0.018),
+    ],
+)
+def test_transicao_quadratica_restrita_ao_perfil_forte(ssim, forte, moderado):
+    perfil = dict(metodo="multiescala_vae", limite_cor=22, contraste_luma=48, textura_luma=6)
+    assert _atenuacao(perfil, ssim, 0.05) == pytest.approx(forte)
+    assert _atenuacao(perfil, ssim, 0.0575) == pytest.approx(forte / 2)
+    for limite in (14, 18):
+        assert _atenuacao({**perfil, "limite_cor": limite}, ssim, 0.05) == pytest.approx(moderado)
+
+
+@pytest.mark.parametrize("distancia,peso", [(0.03, 0), (0.035, 0), (0.0375, 0.5), (0.04, 1)])
+def test_lpips_modula_antecipacao_no_perfil_regular(distancia, peso):
+    perfil = dict(metodo="multiescala_vae", limite_cor=22, contraste_luma=48, textura_luma=8)
+    assert _atenuacao(perfil, 0.885, distancia) == 0
+    assert _atenuacao(perfil, 0.8875, distancia) == pytest.approx(0.004 * 0.5**1.5)
+    assert _atenuacao(perfil, 0.890, distancia) == pytest.approx(0.004)
+    assert _atenuacao(perfil, 0.905, distancia) == pytest.approx(0.011 + 0.007 * peso)
+
+
+@pytest.mark.parametrize("ssim,esperado", [(0.8875, 0.002), (0.8975, 0.004), (0.905, 0.011)])
+def test_perfil_com_reforco_de_cor_preserva_a_transicao_linear(ssim, esperado):
+    x = np.indices((64, 64)).sum(axis=0) % 2
+    foto = Image.fromarray((100 + 5 * x).astype(np.uint8)).convert("RGB")
+    guia = foto.copy()
+    guia.paste((130, 118, 121), (4, 4, 32, 32))
+    propostas_guiadas = composicoes(foto, guia, guia)
+    _, suave = next(propostas_guiadas)
+    _, regular = next(propostas_guiadas)
+    assert suave["ganho_cor"] > regular["ganho_cor"] == 1.0
+    assert _atenuacao(suave, ssim, 0.05) == pytest.approx(esperado)
+    if ssim > 0.895:
+        assert _atenuacao(regular, ssim, 0.05) > esperado
+
+
+@pytest.mark.parametrize(
+    "ssim,distancia,textura,fator",
+    [
+        (0.88, 0.080, 6, 0.0),
+        (0.88, 0.085, 6, 0.006),
+        (0.88, 0.090, 6, 0.012),
+        (0.88, 0.099, 6, 0.012),
+        (0.88, 0.090, 14, 0.012),
+        (0.88, 0.090, 16, 0.016),
+        (0.8575, 0.090, 6, 0.006),
+        (0.855, 0.090, 6, 0.0),
+        (0.8525, 0.090, 6, 0.008),
+    ],
+)
+def test_protecao_perto_do_teto_lpips_respeita_ssim_e_textura(ssim, distancia, textura, fator):
+    perfil = dict(metodo="multiescala_vae", limite_cor=22, contraste_luma=48, textura_luma=textura)
+    assert _atenuacao(perfil, ssim, distancia) == pytest.approx(fator)
+    if ssim >= 0.855:
+        for limite in (14, 18):
+            assert _atenuacao({**perfil, "limite_cor": limite}, ssim, distancia) == 0
+
+
 @pytest.mark.parametrize("distancia", [0.08, 0.10])
 def test_margem_estrutural_respeita_os_limites_e_o_guia(completo_simulado, distancia):
     foto, difusao, guia = cena()

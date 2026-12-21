@@ -19,8 +19,17 @@ def _atenuacao(perfil, ssim, distancia):
 
     # Nos perfis de menor intensidade o detalhe já foi reduzido. No mais
     # forte, module também a parcela inicial pela similaridade estrutural.
-    inicial = rampa((ssim - 0.885) / 0.005) if perfil["limite_cor"] == 22 else 1.0
+    forte = perfil["limite_cor"] == 22
+    inicial = rampa((ssim - 0.885) / 0.005) if forte else 1.0
     adicional = rampa((ssim - 0.90) / 0.01)
+    desvio = rampa((distancia - 0.035) / 0.005)
+    # Em áreas lisas, o perfil com reforço de cor já redistribui o detalhe.
+    # No perfil regular, suavize o início e antecipe a segunda parcela
+    # gradualmente, conforme aumenta a distância perceptual.
+    if forte and perfil.get("ganho_cor", 1.0) == 1.0:
+        inicial **= 1.5
+        antecipada = rampa((ssim - 0.895) / 0.005) ** 2
+        adicional = (1 - desvio) * adicional + desvio * antecipada
     # Reduza o refinamento gradualmente nos últimos 0,005 de LPIPS antes
     # do corte. Uma diferença pequena na medida não deve desligá-lo de uma vez.
     perceptual = (0.004 * inicial + 0.014 * adicional) * rampa((0.06 - distancia) / 0.005)
@@ -33,7 +42,7 @@ def _atenuacao(perfil, ssim, distancia):
     contraste = perfil["contraste_luma"]
     margem = rampa((72 - contraste) / 12)
     base = margem * max(perceptual, estrutural)
-    if perfil["limite_cor"] != 22:
+    if not forte:
         return base
 
     # No perfil mais forte, bordas e texturas densas podem justificar um
@@ -43,14 +52,19 @@ def _atenuacao(perfil, ssim, distancia):
     bordas = rampa((contraste - 96) / 16)
     # Preserve a proteção estrutural junto ao piso e evite mexer em cenas
     # que já têm distância perceptual pequena.
-    peso = max(textura, bordas) * rampa((distancia - 0.035) / 0.005) * rampa((ssim - faixa) / 0.005)
-    return base * (1 - peso) + 0.016 * peso
+    folga = rampa((ssim - faixa) / 0.005)
+    peso = max(textura, bordas) * desvio * folga
+    ajustada = base * (1 - peso) + 0.016 * peso
+    # Perto do teto de LPIPS, tente reduzir o desvio mesmo em áreas lisas.
+    # Preserve a proteção junto ao piso de SSIM e não acumule atenuações.
+    protecao = 0.012 * rampa((distancia - 0.08) / 0.01) * folga
+    return max(ajustada, protecao)
 
 
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.8"
+    versao = "0.3.9"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],

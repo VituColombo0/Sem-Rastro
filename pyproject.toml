@@ -1,6 +1,6 @@
 [project]
 name = "semrastro"
-version = "0.3.8"
+version = "0.3.9"
 description = "Processamento de imagens, verificação de metadados e avaliação de fidelidade"
 requires-python = ">=3.10"
 dependencies = [

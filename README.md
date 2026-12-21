@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.3.8 usa textura, contraste e qualidade para ajustar a correção e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
+> Protótipo do hackathon entre universidades. A versão 0.3.9 ajusta a correção conforme a textura, o contraste e a margem de qualidade e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
 
 > [!CAUTION]
 > Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
@@ -81,7 +81,7 @@ Para regenerar e medir a distância perceptual, use o modo completo.
 .venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
 ```
 
-Exemplo de resultado abreviado da versão 0.3.8.
+Exemplo de resultado abreviado da versão 0.3.9.
 
 ```text
 gerada_00.png -> gerada_00.png | SSIM 0.9648 | LPIPS 0.0190 | processado_sem_confirmacao
@@ -113,15 +113,16 @@ Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são
 .venv/bin/python -m pytest -q -W error -p no:cacheprovider
 ```
 
-A suíte passou nos 182 testes automatizados. No teste com os modelos reais, o TrustMark Q leu cada PNG na CPU e na GPU. A tabela compara as mesmas entradas processadas na GPU pelas duas versões.
+A suíte passou nos 203 testes automatizados. Na bateria com os modelos reais, as duas versões processaram os mesmos arquivos de entrada na GPU. O TrustMark Q conferiu cada PNG na CPU e na GPU.
 
-| Grupo | Aprovados em 0.3.7 | Aprovados em 0.3.8 |
+| Grupo | Aprovados em 0.3.8 | Aprovados em 0.3.9 |
 |---|---:|---:|
-| Histórico até a prova de 0.3.6 | 837/837 | 837/837 |
-| Prova anterior de 20 fontes | 74/78 | 78/78 |
-| Prova inédita de 20 fontes | 74/77 | 74/77 |
+| Histórico até a prova de 0.3.7 | 915/915 | 915/915 |
+| Prova anterior de 20 fontes | 74/77 | 77/77 |
+| Lote adicional usado no ajuste | 79/80 | 80/80 |
+| Prova inédita de 20 fontes | 76/79 | 76/79 |
 
-As quatro pendências passaram com processamento integral na CPU e na GPU. Na regressão, 915 das 930 entradas eram válidas e todas passaram. Os 30 casos selecionados para processamento na CPU também passaram. A prova inédita atingiu 96,10% de eficácia conjunta. Consulte as [medições por dispositivo, exclusões e limitações](docs/avaliacao.md).
+As três pendências passaram com processamento integral nos dois dispositivos. A regressão na GPU aprovou as 1.072 entradas válidas de um total de 1.090. A CPU processou e aprovou uma seleção de 43 casos críticos. A prova inédita na GPU atingiu 96,20% de eficácia conjunta. Consulte as [medições, exclusões e limitações](docs/avaliacao.md).
 
 ## Estrutura do projeto
 

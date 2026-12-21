@@ -20,7 +20,7 @@ from .pipeline import ALIAS, COMPLETO, PADRAO, executar, parametros_modelo, plan
 from .plugins import carregar_todos
 from .plugins.regeneracao import modelos
 
-app = FastAPI(title="Sem-Rastro", version="0.3.8")
+app = FastAPI(title="Sem-Rastro", version="0.3.9")
 MAX_ARQUIVO = 12 * 1024**2
 MAX_CORPO = MAX_ARQUIVO + 64 * 1024
 MAX_PIXELS = 8_000_000
