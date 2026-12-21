@@ -1,5 +1,7 @@
 """Composição multiescala entre uma entrada RGB e a respectiva reconstrução."""
 
+from functools import partial
+
 import numpy as np
 from PIL import Image, ImageChops
 from skimage.filters import gaussian
@@ -35,7 +37,10 @@ def _bandas(delta):
     return cor, detalhe, tons
 
 
-def _aplicar(entrada, original, ajuste):
+def _aplicar(entrada, original, ajuste, atenuacao=0.0):
+    # Atenue o resíduo contínuo antes de arredondar ou redimensionar.
+    if atenuacao:
+        ajuste = ajuste - atenuacao * ajuste
     if entrada.size == (ajuste.shape[1], ajuste.shape[0]):
         return Image.fromarray(np.rint(original + ajuste).clip(0, 255).astype(np.uint8))
     # Para entradas grandes, ampliar apenas a correção, sem reamostrar a foto.
@@ -121,7 +126,7 @@ def _guiadas(entrada, original, delta, guia):
         ajuste_cor = cor * cromatico + alta * fino - baixa * amplo
         ajuste = np.clip(ajuste_cor, -limite, limite) + detalhe * alto + tons * medio
         yield (
-            _aplicar(entrada, original, ajuste),
+            partial(_aplicar, entrada, original, ajuste),
             {
                 "metodo": "multiescala_vae",
                 "contraste_luma": contraste,
@@ -137,8 +142,8 @@ def _guiadas(entrada, original, delta, guia):
         )
 
 
-def propostas(entrada, regenerada, guia=None):
-    """Gera alternativas em ordem fixa. Não recebe leitores ou mensagens."""
+def composicoes(entrada, regenerada, guia=None):
+    """Cada função reaplica o mesmo resíduo sem repetir a difusão ou as bandas."""
     if entrada.size != regenerada.size or entrada.mode != "RGB" or regenerada.mode != "RGB":
         raise ValueError("A composição exige duas imagens RGB das mesmas dimensões")
     if guia is not None and (guia.size != entrada.size or guia.mode != "RGB"):
@@ -153,7 +158,13 @@ def propostas(entrada, regenerada, guia=None):
     if not np.ptp(delta, axis=(0, 1)).any():
         # Um deslocamento uniforme não tem detalhes para decompor.
         for peso in (1.0, 0.8, 0.65, 0.45, 0.30, 0.15, 0.05, 0.01):
-            yield _aplicar(entrada, original, peso * delta), {"metodo": "uniforme", "peso": peso}
+            yield (
+                partial(_aplicar, entrada, original, peso * delta),
+                {
+                    "metodo": "uniforme",
+                    "peso": peso,
+                },
+            )
         return
 
     if guia is not None:
@@ -163,7 +174,7 @@ def propostas(entrada, regenerada, guia=None):
     for limite, alto, medio in _PERFIS:
         ajuste = np.clip(cor, -limite, limite) + medio * tons + alto * detalhe
         yield (
-            _aplicar(entrada, original, ajuste),
+            partial(_aplicar, entrada, original, ajuste),
             {
                 "metodo": "multiescala",
                 "limite_cor": limite,
@@ -172,3 +183,9 @@ def propostas(entrada, regenerada, guia=None):
                 "tamanho_trabalho": list(ref.size),
             },
         )
+
+
+def propostas(entrada, regenerada, guia=None):
+    """Gera as imagens de cada perfil antes do refinamento por qualidade."""
+    for compor, perfil in composicoes(entrada, regenerada, guia):
+        yield compor(), perfil

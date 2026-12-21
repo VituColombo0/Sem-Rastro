@@ -2,17 +2,34 @@
 
 from typing import ClassVar
 
-from ..composicao import propostas
+from ..composicao import composicoes
 from ..detectores import qualidade
 from ..percepcao import META_LPIPS, META_SSIM, atende_metas, lpips
 from . import Plugin, Resultado, registrar
 from .regeneracao import Regeneracao
 
 
+def _atenuacao(perfil, ssim, distancia):
+    """Reserva até 1,8% do resíduo para um único refinamento de qualidade."""
+    if perfil["metodo"] != "multiescala_vae" or perfil["limite_cor"] < 14 or distancia >= 0.06:
+        return 0.0
+
+    def rampa(t):
+        return min(1.0, max(0.0, t))
+
+    # Nos perfis de menor intensidade o detalhe já foi reduzido. No mais
+    # forte, module também a parcela inicial pela similaridade estrutural.
+    inicial = rampa((ssim - 0.885) / 0.005) if perfil["limite_cor"] == 22 else 1.0
+    adicional = rampa((ssim - 0.90) / 0.01)
+    # Evite somar a correção inteira à proteção de bordas de alto contraste.
+    margem = rampa((72 - perfil["contraste_luma"]) / 12)
+    return margem * (0.004 * inicial + 0.014 * adicional)
+
+
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.5"
+    versao = "0.3.6"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],
@@ -38,9 +55,11 @@ class Cego(Plugin):
         reconstruida = etapa.imagem.convert("RGB")
         tentativas = []
         selecionada = None
-        for proposta, perfil in propostas(rgb, reconstruida, etapa.guia):
-            if "A" in img.getbands():
-                proposta.putalpha(img.getchannel("A"))
+        alfa = img.getchannel("A") if "A" in img.getbands() else None
+
+        def avaliar(proposta, perfil):
+            if alfa is not None:
+                proposta.putalpha(alfa)
             q = qualidade(img, proposta)
             distancia = lpips(img, proposta)
             aprovada = not q["pixels_identicos"] and atende_metas(
@@ -55,12 +74,32 @@ class Cego(Plugin):
                     "pixels_identicos": q["pixels_identicos"],
                 }
             )
-            # Se uma atenuação arredondar para a entrada, mantenha a última
-            # mudança real e deixe o pipeline sinalizar eventual falha na meta.
-            if selecionada is None or not q["pixels_identicos"]:
+            return tentativas[-1]
+
+        for compor, perfil in composicoes(rgb, reconstruida, etapa.guia):
+            proposta = compor()
+            base = avaliar(proposta, perfil)
+            if selecionada is None or not base["pixels_identicos"]:
                 selecionada = proposta, perfil, len(tentativas) - 1
-            if aprovada or q["pixels_identicos"]:
+            if base["pixels_identicos"]:
                 break
+            if not base["atingiu_meta"]:
+                continue
+
+            # O primeiro perfil aprovado fica disponível até o fim. Só o
+            # substitua se as duas métricas melhorarem após a quantização.
+            fator = _atenuacao(perfil, base["ssim"], base["lpips"])
+            if fator:
+                ajuste = compor(fator)
+                novo = {**perfil, "atenuacao": fator}
+                medicao = avaliar(ajuste, novo)
+                if (
+                    medicao["atingiu_meta"]
+                    and medicao["ssim"] > base["ssim"]
+                    and medicao["lpips"] < base["lpips"]
+                ):
+                    selecionada = ajuste, novo, len(tentativas) - 1
+            break
         imagem, perfil, indice = selecionada
         return Resultado(
             imagem,

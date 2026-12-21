@@ -7,10 +7,10 @@ import pytest
 from PIL import Image
 
 from semrastro import detectores
-from semrastro.composicao import _perfis_guiados, _textura, propostas
+from semrastro.composicao import _perfis_guiados, _textura, composicoes, propostas
 from semrastro.pipeline import COMPLETO, executar
 from semrastro.plugins import Resultado
-from semrastro.plugins.garantido import Cego
+from semrastro.plugins.garantido import Cego, _atenuacao
 from semrastro.plugins.regeneracao import Regeneracao
 
 
@@ -205,3 +205,73 @@ def test_transicao_cubica_conserva_a_soma_dos_ganhos_de_cor(textura, parcela):
     assert suave[3] == pytest.approx(anterior[3] + parcela)
     assert suave[4] == pytest.approx(anterior[4] - parcela)
     assert suave[5] == anterior[5]
+
+
+@pytest.mark.parametrize("largura", [97, 1100])
+def test_residuo_reutilizavel_nao_acumula_arredondamento(largura):
+    foto, difusao, guia = cena(largura)
+    perfis = composicoes(foto, difusao, guia)
+    compor, _ = next(perfis)
+    base = compor().tobytes()
+    atenuada = compor(0.02).tobytes()
+    next(perfis)
+    assert base == compor().tobytes() != atenuada
+    assert atenuada == compor(0.02).tobytes()
+    assert foto.tobytes() == compor(1.0).tobytes()
+
+
+def test_refinamento_respeita_perfil_e_margem():
+    perfil = {"metodo": "multiescala_vae", "limite_cor": 22, "contraste_luma": 60}
+    assert _atenuacao({"metodo": "uniforme"}, 0.95, 0.02) == 0
+    assert _atenuacao({"metodo": "multiescala"}, 0.95, 0.02) == 0
+    assert _atenuacao(perfil, 0.95, 0.06) == 0
+    assert _atenuacao(perfil, 0.885, 0.02) == 0
+    assert _atenuacao({**perfil, "limite_cor": 11}, 0.95, 0.02) == 0
+    assert _atenuacao({**perfil, "limite_cor": 14}, 0.86, 0.02) == 0.004
+    teto = _atenuacao(perfil, 0.95, 0.02)
+    assert 0.004 < teto <= 0.02
+    assert _atenuacao({**perfil, "contraste_luma": 66}, 0.95, 0.02) == teto / 2
+    assert _atenuacao({**perfil, "contraste_luma": 72}, 0.95, 0.02) == 0
+
+
+@pytest.mark.parametrize(
+    "ssim,distancia,identica,indice",
+    [
+        (0.96, 0.03, False, 1),
+        (0.95, 0.03, False, 0),
+        (0.96, 0.04, False, 0),
+        (0.96, 0.05, False, 0),
+        (0.85, 0.03, False, 0),
+        (0.96, 0.10, False, 0),
+        (1.00, 0.00, True, 0),
+    ],
+)
+def test_refinamento_exige_melhora_nas_duas_metricas(
+    completo_simulado, ssim, distancia, identica, indice
+):
+    foto, difusao, guia = cena()
+    compor, perfil = next(composicoes(foto, difusao, guia))
+    fator = _atenuacao(perfil, 0.95, 0.04)
+    assert fator > 0
+    foto.putalpha(123)
+    with (
+        patch.object(Regeneracao, "aplicar", return_value=Resultado(difusao, guia=guia)) as gerar,
+        patch("semrastro.plugins.garantido.lpips", side_effect=[0.04, distancia]),
+        patch(
+            "semrastro.plugins.garantido.qualidade",
+            side_effect=[
+                {"ssim": 0.95, "pixels_identicos": False},
+                {"ssim": ssim, "pixels_identicos": identica},
+            ],
+        ),
+        patch.object(detectores, "medir_trustmark") as leitor,
+    ):
+        saida = Cego().aplicar(foto)
+    gerar.assert_called_once()
+    leitor.assert_not_called()
+    rel = saida.relatorio
+    assert rel["indice_selecionado"] == indice
+    assert rel["tentativas"][1]["atenuacao"] == fator
+    assert ("atenuacao" in rel["perfil"]) == bool(indice)
+    assert saida.imagem.getchannel("A").getextrema() == (123, 123)
+    assert saida.imagem.convert("RGB").tobytes() == compor(fator if indice else 0).tobytes()

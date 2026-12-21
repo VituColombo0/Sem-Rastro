@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.3.5 ajusta a composição ao contraste e à textura da entrada e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
+> Protótipo do hackathon entre universidades. A versão 0.3.6 refina a composição com base na qualidade visual e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
 
 > [!CAUTION]
 > Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
@@ -37,7 +37,7 @@ flowchart LR
     F --> G[PNG e relatório]
 ```
 
-No modo completo com SD-Turbo, o plugin combina uma regeneração por difusão e uma reconstrução determinística pelo autoencoder do modelo. Ajusta cor e luminosidade separadamente. Seleciona a primeira proposta com mudança de pixels, SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
+No modo completo com SD-Turbo, o plugin combina uma regeneração por difusão e uma reconstrução determinística pelo autoencoder do modelo. Ajusta cor e luminosidade separadamente. Seleciona a primeira proposta com mudança de pixels, SSIM acima de 0,85 e LPIPS abaixo de 0,10. Pode reduzir a intensidade da correção uma vez e só aceita a mudança se o SSIM subir e o LPIPS cair. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
 
 ## Requisitos
 
@@ -81,10 +81,10 @@ Para regenerar e medir a distância perceptual, use o modo completo.
 .venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
 ```
 
-Exemplo de resultado abreviado da versão 0.3.5.
+Exemplo de resultado abreviado da versão 0.3.6.
 
 ```text
-gerada_00.png -> gerada_00.png | SSIM 0.9635 | LPIPS 0.0195 | processado_sem_confirmacao
+gerada_00.png -> gerada_00.png | SSIM 0.9648 | LPIPS 0.0190 | processado_sem_confirmacao
 ```
 
 O arquivo `relatorio.json` registra cada item. Confira também `resumo.json`. O estado `processado_sem_confirmacao` indica que os leitores disponíveis não sinalizaram a saída. A imagem pode conter marcas fora do alcance desses leitores.
@@ -113,14 +113,15 @@ Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são
 .venv/bin/python -m pytest -q -W error -p no:cacheprovider
 ```
 
-A suíte passou em 145 casos. Os testes de contrato simulam os modelos. As provas em GPU usam modelos reais e salvam parâmetros, medições e hashes em `dados/execucoes/`.
+A suíte passou em 155 casos. Os testes de contrato simulam os modelos. As provas de imagem usaram os pesos reais no PC do Rossi.
 
-| Critério conjunto | Aprovados em 0.3.4 | Aprovados em 0.3.5 |
+| Conjunto | Aprovados em 0.3.5 | Aprovados em 0.3.6 |
 |---|---:|---:|
-| Histórico usado no ajuste | 321/322 | 322/322 |
-| Prova com dez fontes novas e quatro marcas | 40/40 | 40/40 |
+| Histórico | 362/362 | 362/362 |
+| Bateria ampliada | 385/395 | 395/395 |
+| Prova inédita com 20 fontes | 78/80 | 78/80 |
 
-Na prova de 0.3.4, o TrustMark Q sinalizava a saída de `gerada_009.png` com RivaGAN, embora a entrada e o controle tivessem leitura negativa. Na versão 0.3.5, o leitor deu negativo na GPU e na CPU. A imagem atingiu SSIM de 0,885873 e LPIPS de 0,026154 contra a entrada marcada. As 370 saídas cumpriram os limites de qualidade. A eficácia considera os 362 casos com controles válidos. Consulte o [protocolo e as limitações](docs/avaliacao.md).
+As dez pendências da bateria ampliada passaram com processamento integral na CPU e na GPU. Nas baterias completas, a GPU gerou os PNGs e o TrustMark Q leu cada saída nos dois dispositivos. As 770 entradas anteriores serviram para ajustar a versão. A prova inédita ficou separada até a conclusão do ajuste. Na amostra inédita, o TrustMark Q sinalizou `bsds_43074.jpg` com Stable Signature na CPU e na GPU e `bsds_285079.jpg` com DWT apenas na GPU. Consulte o [protocolo e as limitações](docs/avaliacao.md).
 
 ## Estrutura do projeto
 
