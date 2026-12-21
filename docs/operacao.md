@@ -10,11 +10,11 @@ A entrada e a saída não podem se sobrepor. A gravação exige um sistema de ar
 
 ## Limites do modo completo
 
-A versão 0.3.6 exige SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os limites são estritos. O campo `guia_vae` registra se o modo cego também usou a reconstrução determinística do autoencoder do SD-Turbo. Os demais modelos cadastrados usam a composição anterior. Em `etapas`, o elemento `cego` registra o `perfil` de composição, o índice da proposta selecionada e as medições em `tentativas`.
+A versão 0.3.7 exige SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os limites são estritos. O campo `guia_vae` registra se o modo cego também usou a reconstrução determinística do autoencoder do SD-Turbo. Os demais modelos cadastrados usam a composição anterior. Em `etapas`, o elemento `cego` registra o `perfil` de composição, o índice da proposta selecionada e as medições em `tentativas`.
 
 Nos perfis com guia, `contraste_luma` registra o desvio padrão da luminância e `textura_luma` mede a variação entre vizinhos. O primeiro perfil reduz `ganho_detalhe` de 0,72 até 0,68 conforme o contraste vai de 56 a 72 níveis. O campo `ganho_tons` indica a intensidade aplicada aos tons. Abaixo de seis níveis de textura, a primeira tentativa redistribui parte de `ganho_cor_fina` para `ganho_cor`. A transição é cúbica entre quatro e seis níveis. Se a proposta falhar nos limites de qualidade, o programa tenta o mesmo perfil sem a redistribuição e depois os demais perfis.
 
-Com o guia VAE, o primeiro perfil que atinge as metas pode receber um refinamento. Ele só é considerado quando o limite de cor é de pelo menos 14 níveis e o LPIPS da proposta é inferior a 0,06. O valor de 0,06 controla essa etapa opcional. O limite de aprovação continua em 0,10.
+Com o guia VAE, o primeiro perfil aprovado pode receber um refinamento quando o limite de cor é de pelo menos 14 níveis. A versão 0.3.7 calcula duas reduções da correção e usa a maior delas. A primeira diminui gradualmente quando o LPIPS passa de 0,055 e chega a zero em 0,06. A segunda tenta ampliar a margem de qualidade quando o SSIM está entre 0,85 e 0,855. Essa segunda opção também vale para LPIPS acima de 0,06. Em cenas de alto contraste, a redução diminui até zero para preservar as bordas.
 
 O campo `atenuacao` registra a fração retirada da correção antes do arredondamento. Por exemplo, `0.004` reduz a correção em 0,4%. O relatório preserva as duas medições em `tentativas`. O índice `indice_selecionado` aponta para a imagem entregue, que pode ser a primeira se o refinamento não melhorar simultaneamente SSIM e LPIPS. O programa executa os detectores depois de gravar o PNG em memória.
 

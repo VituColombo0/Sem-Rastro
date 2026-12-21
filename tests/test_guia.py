@@ -235,6 +235,52 @@ def test_refinamento_respeita_perfil_e_margem():
 
 
 @pytest.mark.parametrize(
+    "distancia,fracao", [(0.05, 1), (0.055, 1), (0.0575, 0.5), (0.06, 0), (0.08, 0)]
+)
+def test_refinamento_perceptual_desaparece_gradualmente(distancia, fracao):
+    perfil = {"metodo": "multiescala_vae", "limite_cor": 22, "contraste_luma": 48}
+    assert _atenuacao(perfil, 0.93, distancia) == pytest.approx(0.018 * fracao)
+
+
+@pytest.mark.parametrize("ssim,fator", [(0.851, 0.0128), (0.8525, 0.008), (0.855, 0), (0.86, 0)])
+def test_refinamento_estrutural_recupera_margem_perto_da_meta(ssim, fator):
+    perfil = {"metodo": "multiescala_vae", "limite_cor": 22, "contraste_luma": 48}
+    assert _atenuacao(perfil, ssim, 0.08) == pytest.approx(fator)
+    assert _atenuacao({**perfil, "contraste_luma": 66}, ssim, 0.08) == pytest.approx(fator / 2)
+    assert _atenuacao({**perfil, "limite_cor": 11}, ssim, 0.08) == 0
+    assert _atenuacao({"metodo": "uniforme"}, ssim, 0.08) == 0
+
+
+def test_refinamentos_sobrepostos_nao_somam_atenuacoes():
+    perfil = {"metodo": "multiescala_vae", "limite_cor": 18, "contraste_luma": 48}
+    assert _atenuacao(perfil, 0.8525, 0.04) == pytest.approx(0.008)
+    assert _atenuacao(perfil, 0.8545, 0.04) == pytest.approx(0.004)
+
+
+@pytest.mark.parametrize("distancia", [0.08, 0.10])
+def test_margem_estrutural_respeita_os_limites_e_o_guia(completo_simulado, distancia):
+    foto, difusao, guia = cena()
+    with (
+        patch.object(Regeneracao, "aplicar", return_value=Resultado(difusao, guia=guia)) as gerar,
+        patch("semrastro.plugins.garantido.lpips", side_effect=[0.09, distancia]),
+        patch(
+            "semrastro.plugins.garantido.qualidade",
+            side_effect=[
+                {"ssim": 0.8525, "pixels_identicos": False},
+                {"ssim": 0.854, "pixels_identicos": False},
+            ],
+        ),
+        patch.object(detectores, "medir_trustmark") as leitor,
+    ):
+        rel = Cego().aplicar(foto).relatorio
+    gerar.assert_called_once()
+    leitor.assert_not_called()
+    assert rel["tentativas"][1]["atenuacao"] > 0
+    assert rel["tentativas"][1]["atingiu_meta"] is (distancia < 0.10)
+    assert rel["indice_selecionado"] == (1 if distancia < 0.10 else 0)
+
+
+@pytest.mark.parametrize(
     "ssim,distancia,identica,indice",
     [
         (0.96, 0.03, False, 1),

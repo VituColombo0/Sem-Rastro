@@ -11,7 +11,7 @@ from .regeneracao import Regeneracao
 
 def _atenuacao(perfil, ssim, distancia):
     """Reserva até 1,8% do resíduo para um único refinamento de qualidade."""
-    if perfil["metodo"] != "multiescala_vae" or perfil["limite_cor"] < 14 or distancia >= 0.06:
+    if perfil["metodo"] != "multiescala_vae" or perfil["limite_cor"] < 14:
         return 0.0
 
     def rampa(t):
@@ -21,15 +21,23 @@ def _atenuacao(perfil, ssim, distancia):
     # forte, module também a parcela inicial pela similaridade estrutural.
     inicial = rampa((ssim - 0.885) / 0.005) if perfil["limite_cor"] == 22 else 1.0
     adicional = rampa((ssim - 0.90) / 0.01)
+    # Reduza o refinamento gradualmente nos últimos 0,005 de LPIPS antes
+    # do corte. Uma diferença pequena na medida não deve desligá-lo de uma vez.
+    perceptual = (0.004 * inicial + 0.014 * adicional) * rampa((0.06 - distancia) / 0.005)
+
+    # Perto do piso de SSIM, tente recuperar margem mesmo com LPIPS mais
+    # alto. Use a maior das duas reduções para não somar seus efeitos.
+    faixa = META_SSIM + 0.005
+    estrutural = 0.016 * rampa((faixa - ssim) / (faixa - META_SSIM))
     # Evite somar a correção inteira à proteção de bordas de alto contraste.
     margem = rampa((72 - perfil["contraste_luma"]) / 12)
-    return margem * (0.004 * inicial + 0.014 * adicional)
+    return margem * max(perceptual, estrutural)
 
 
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.6"
+    versao = "0.3.7"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],
