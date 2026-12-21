@@ -10,7 +10,7 @@ from semrastro import detectores
 from semrastro.composicao import _perfis_guiados, _textura, composicoes, propostas
 from semrastro.pipeline import COMPLETO, executar
 from semrastro.plugins import Resultado
-from semrastro.plugins.garantido import Cego, _atenuacao
+from semrastro.plugins.garantido import Cego, _atenuacao, _atenuacao_luma
 from semrastro.plugins.regeneracao import Regeneracao
 
 
@@ -424,3 +424,105 @@ def test_refinamento_exige_melhora_nas_duas_metricas(
     assert ("atenuacao" in rel["perfil"]) == bool(indice)
     assert saida.imagem.getchannel("A").getextrema() == (123, 123)
     assert saida.imagem.convert("RGB").tobytes() == compor(fator if indice else 0).tobytes()
+
+
+@pytest.mark.parametrize(
+    "contraste,textura,ssim,esperado",
+    [
+        (56, 16, 0.88, 0),
+        (72, 16, 0.88, 0),
+        (64, 12, 0.88, 0),
+        (64, 16, 0.88, 0.15),
+        (64, 16, 0.90, 0),
+        (60, 14, 0.895, 0.15 * 0.75 * 0.5 * 0.5),
+        (68, 14, 0.895, 0.15 * 0.75 * 0.5 * 0.5),
+    ],
+)
+def test_protecao_de_luma_depende_da_textura_e_da_margem(contraste, textura, ssim, esperado):
+    perfil = dict(
+        metodo="multiescala_vae", limite_cor=22, contraste_luma=contraste, textura_luma=textura
+    )
+    assert _atenuacao_luma(perfil, ssim) == pytest.approx(esperado)
+    assert _atenuacao_luma({**perfil, "limite_cor": 18}, ssim) == 0
+    assert _atenuacao_luma({"metodo": "uniforme"}, ssim) == 0
+
+
+@pytest.mark.parametrize("largura", [97, 1100])
+def test_recuo_de_luma_mantem_cor_e_reutiliza_o_residuo(largura):
+    foto, difusao, guia = cena(largura)
+    compor, _ = next(composicoes(foto, difusao, guia))
+    base = compor()
+    ajuste = compor(0.01, atenuacao_luma=0.15)
+    assert ajuste.size == foto.size and ajuste.tobytes() != compor(0.01).tobytes()
+    assert base.tobytes() == compor().tobytes()
+    assert ajuste.tobytes() == compor(0.01, atenuacao_luma=0.15).tobytes()
+    # Sem variação cromática, recuar toda a luminância recupera a entrada.
+    cinza = foto.convert("L").convert("RGB")
+    referencia = guia.convert("L").convert("RGB")
+    fn, _ = next(composicoes(cinza, referencia, referencia))
+    assert fn(atenuacao_luma=1.0).tobytes() == cinza.tobytes()
+
+
+def test_luma_nao_altera_um_residuo_so_de_cor():
+    foto = Image.new("RGB", (96, 96), (120, 120, 120))
+    guia = foto.copy()
+    # A diferença satisfaz 299 * 15 - 587 * 9 + 114 * 7 == 0.
+    guia.paste((135, 111, 127), (16, 16, 80, 80))
+    compor, _ = next(composicoes(foto, guia, guia))
+    assert compor().tobytes() != foto.tobytes()
+    assert compor().tobytes() == compor(atenuacao_luma=1.0).tobytes()
+
+
+@pytest.mark.parametrize("lpips_local,selecionado", [(0.099, 8), (0.10, 5)])
+def test_cor_local_apos_reprovar_perfis_fortes(completo_simulado, lpips_local, selecionado):
+    foto, difusao, guia = cena()
+    opcoes = list(propostas(foto, difusao, guia))
+    local = next(i for i, (_, perfil) in enumerate(opcoes) if perfil["sigma_cor"] == 2.5)
+    assert opcoes[local - 1][1]["limite_cor"] == 7
+    assert opcoes[local + 1][1]["limite_cor"] == 5
+    assert opcoes[local][0].tobytes() != opcoes[local - 1][0].tobytes()
+    medidas = [0.10] * local + [lpips_local, 0.08]
+    with (
+        patch.object(Regeneracao, "aplicar", return_value=Resultado(difusao, guia=guia)) as gerar,
+        patch("semrastro.plugins.garantido.lpips", side_effect=medidas),
+        patch.object(detectores, "medir_trustmark") as leitor,
+        patch.object(detectores, "medir_dwt") as dwt,
+    ):
+        resultado = Cego().aplicar(foto)
+    gerar.assert_called_once()
+    leitor.assert_not_called()
+    dwt.assert_not_called()
+    rel = resultado.relatorio
+    assert rel["perfil"]["limite_cor"] == selecionado
+    assert rel["indice_selecionado"] == local + (lpips_local == 0.10)
+    assert resultado.imagem.tobytes() == opcoes[rel["indice_selecionado"]][0].tobytes()
+
+
+@pytest.mark.parametrize("lpips_novo,aceito", [(0.07, True), (0.08, False)])
+def test_refinamento_com_luma_exige_melhora_e_preserva_alfa(completo_simulado, lpips_novo, aceito):
+    # O tabuleiro produz contraste de 64 e textura suficiente nos dois eixos.
+    tabuleiro = np.indices((96, 96)).sum(axis=0) % 2
+    foto = Image.fromarray((64 + 128 * tabuleiro).astype(np.uint8)).convert("RGB")
+    guia = foto.point(lambda a: 24 + a * 0.8)
+    compor, perfil = next(composicoes(foto, guia, guia))
+    fator = _atenuacao(perfil, 0.88, 0.08)
+    luma = _atenuacao_luma(perfil, 0.88)
+    assert fator > 0 and luma > 0
+    foto.putalpha(67)
+    with (
+        patch.object(Regeneracao, "aplicar", return_value=Resultado(guia, guia=guia)) as gerar,
+        patch("semrastro.plugins.garantido.lpips", side_effect=[0.08, lpips_novo]),
+        patch(
+            "semrastro.plugins.garantido.qualidade",
+            side_effect=[
+                {"ssim": 0.88, "pixels_identicos": False},
+                {"ssim": 0.90, "pixels_identicos": False},
+            ],
+        ),
+    ):
+        saida = Cego().aplicar(foto)
+    gerar.assert_called_once()
+    assert ("atenuacao_luma" in saida.relatorio["perfil"]) is aceito
+    alvo = compor(fator, atenuacao_luma=luma) if aceito else compor()
+    assert saida.imagem.convert("RGB").tobytes() == alvo.tobytes()
+    assert saida.imagem.getchannel("A").getextrema() == (67, 67)

@@ -2,11 +2,30 @@
 
 from typing import ClassVar
 
-from ..composicao import composicoes
+from ..composicao import composicoes, transicao_detalhe
 from ..detectores import qualidade
 from ..percepcao import META_LPIPS, META_SSIM, atende_metas, lpips
 from . import Plugin, Resultado, registrar
 from .regeneracao import Regeneracao
+
+
+def _rampa(t):
+    return min(1.0, max(0.0, t))
+
+
+def _textura_densa(perfil):
+    return _rampa((perfil.get("textura_luma", 0.0) - 12) / 4)
+
+
+def _atenuacao_luma(perfil, ssim):
+    """Preserve textura na transição entre os dois ganhos de detalhe."""
+    if perfil["metodo"] != "multiescala_vae" or perfil["limite_cor"] != 22:
+        return 0.0
+    t = transicao_detalhe(perfil["contraste_luma"])
+    # A proteção chega a 15% no centro e se anula nos dois extremos.
+    # Ela só participa do refinamento existente, antes do arredondamento.
+    mistura = 4 * t * (1 - t)
+    return 0.15 * (mistura * _textura_densa(perfil) * _rampa((0.90 - ssim) / 0.01))
 
 
 def _atenuacao(perfil, ssim, distancia):
@@ -14,33 +33,30 @@ def _atenuacao(perfil, ssim, distancia):
     if perfil["metodo"] != "multiescala_vae" or perfil["limite_cor"] < 14:
         return 0.0
 
-    def rampa(t):
-        return min(1.0, max(0.0, t))
-
     # Nos perfis de menor intensidade o detalhe já foi reduzido. No mais
     # forte, module também a parcela inicial pela similaridade estrutural.
     forte = perfil["limite_cor"] == 22
-    inicial = rampa((ssim - 0.885) / 0.005) if forte else 1.0
-    adicional = rampa((ssim - 0.90) / 0.01)
-    desvio = rampa((distancia - 0.035) / 0.005)
+    inicial = _rampa((ssim - 0.885) / 0.005) if forte else 1.0
+    adicional = _rampa((ssim - 0.90) / 0.01)
+    desvio = _rampa((distancia - 0.035) / 0.005)
     # Em áreas lisas, o perfil com reforço de cor já redistribui o detalhe.
     # No perfil regular, suavize o início e antecipe a segunda parcela
     # gradualmente, conforme aumenta a distância perceptual.
     if forte and perfil.get("ganho_cor", 1.0) == 1.0:
         inicial **= 1.5
-        antecipada = rampa((ssim - 0.895) / 0.005) ** 2
+        antecipada = _rampa((ssim - 0.895) / 0.005) ** 2
         adicional = (1 - desvio) * adicional + desvio * antecipada
     # Reduza o refinamento gradualmente nos últimos 0,005 de LPIPS antes
     # do corte. Uma diferença pequena na medida não deve desligá-lo de uma vez.
-    perceptual = (0.004 * inicial + 0.014 * adicional) * rampa((0.06 - distancia) / 0.005)
+    perceptual = (0.004 * inicial + 0.014 * adicional) * _rampa((0.06 - distancia) / 0.005)
 
     # Perto do piso de SSIM, tente recuperar margem mesmo com LPIPS mais
     # alto. Use a maior das duas reduções para não somar seus efeitos.
     faixa = META_SSIM + 0.005
-    estrutural = 0.016 * rampa((faixa - ssim) / (faixa - META_SSIM))
+    estrutural = 0.016 * _rampa((faixa - ssim) / (faixa - META_SSIM))
     # Evite somar a correção inteira à proteção de bordas de alto contraste.
     contraste = perfil["contraste_luma"]
-    margem = rampa((72 - contraste) / 12)
+    margem = _rampa((72 - contraste) / 12)
     base = margem * max(perceptual, estrutural)
     if not forte:
         return base
@@ -48,23 +64,23 @@ def _atenuacao(perfil, ssim, distancia):
     # No perfil mais forte, bordas e texturas densas podem justificar um
     # recuo mesmo quando a margem original é zero. Use o maior dos sinais
     # de luminância, em níveis de 8 bits, sem acumular duas correções.
-    textura = rampa((perfil.get("textura_luma", 0.0) - 12) / 4)
-    bordas = rampa((contraste - 96) / 16)
+    textura = _textura_densa(perfil)
+    bordas = _rampa((contraste - 96) / 16)
     # Preserve a proteção estrutural junto ao piso e evite mexer em cenas
     # que já têm distância perceptual pequena.
-    folga = rampa((ssim - faixa) / 0.005)
+    folga = _rampa((ssim - faixa) / 0.005)
     peso = max(textura, bordas) * desvio * folga
     ajustada = base * (1 - peso) + 0.016 * peso
     # Perto do teto de LPIPS, tente reduzir o desvio mesmo em áreas lisas.
     # Preserve a proteção junto ao piso de SSIM e não acumule atenuações.
-    protecao = 0.012 * rampa((distancia - 0.08) / 0.01) * folga
+    protecao = 0.012 * _rampa((distancia - 0.08) / 0.01) * folga
     return max(ajustada, protecao)
 
 
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.9"
+    versao = "0.3.10"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],
@@ -125,8 +141,11 @@ class Cego(Plugin):
             # substitua se as duas métricas melhorarem após a quantização.
             fator = _atenuacao(perfil, base["ssim"], base["lpips"])
             if fator:
-                ajuste = compor(fator)
+                luma = _atenuacao_luma(perfil, base["ssim"])
+                ajuste = compor(fator, atenuacao_luma=luma)
                 novo = {**perfil, "atenuacao": fator}
+                if luma:
+                    novo["atenuacao_luma"] = luma
                 medicao = avaliar(ajuste, novo)
                 if (
                     medicao["atingiu_meta"]

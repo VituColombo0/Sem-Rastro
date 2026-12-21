@@ -37,8 +37,10 @@ def _bandas(delta):
     return cor, detalhe, tons
 
 
-def _aplicar(entrada, original, ajuste, atenuacao=0.0):
+def _aplicar(entrada, original, ajuste, atenuacao=0.0, *, luma=None, atenuacao_luma=0.0):
     # Atenue o resíduo contínuo antes de arredondar ou redimensionar.
+    if atenuacao_luma:
+        ajuste = ajuste - atenuacao_luma * luma
     if atenuacao:
         ajuste = ajuste - atenuacao * ajuste
     if entrada.size == (ajuste.shape[1], ajuste.shape[0]):
@@ -93,18 +95,22 @@ def _textura(luma):
     return float(np.sqrt(np.mean(energias))) if energias else 0.0
 
 
+def transicao_detalhe(contraste):
+    """Fração da redução de detalhe para bordas de alto contraste."""
+    return min(1.0, max(0.0, (contraste - 56) / 16))
+
+
 def _perfis_guiados(contraste, textura):
     # Em cenas com alto contraste, transfira menos detalhe do guia para
     # preservar as bordas da entrada. A cor ainda depende da textura local.
     transicao_tons = min(1.0, max(0.0, (contraste - 16) / 8))
-    transicao_detalhe = min(1.0, max(0.0, (contraste - 56) / 16))
     # Interpolação cúbica com derivada nula nos dois extremos. Assim,
     # pequenas variações perto dos limiares afetam menos a correção de cor.
     t = min(1.0, max(0.0, (6 - textura) / 2))
     parcela = 0.10 * t * t * (3 - 2 * t)
     limite, alto, medio, cromatico, fino, amplo = _PERFIS_COM_GUIA[0]
     medio = 1.0 - (1.0 - medio) * transicao_tons
-    alto -= 0.04 * transicao_detalhe
+    alto -= 0.04 * transicao_detalhe(contraste)
     if parcela > 0:
         # Reforce a cor suave sem aumentar a soma dos ganhos de cor.
         yield limite, alto, medio, cromatico + parcela, fino - parcela, amplo
@@ -122,11 +128,15 @@ def _guiadas(entrada, original, delta, guia):
     luma = _luma(original)
     contraste = float(luma.std())
     textura = _textura(luma)
-    for limite, alto, medio, cromatico, fino, amplo in _perfis_guiados(contraste, textura):
-        ajuste_cor = cor * cromatico + alta * fino - baixa * amplo
-        ajuste = np.clip(ajuste_cor, -limite, limite) + detalhe * alto + tons * medio
-        yield (
-            partial(_aplicar, entrada, original, ajuste),
+
+    def compor(limite, alto, medio, cromatico, fino, amplo, sigma_cor=4):
+        fundo = baixa if sigma_cor == 4 else _suavizar(cor, sigma_cor)
+        ajuste_cor = cor * cromatico + alta * fino - fundo * amplo
+        bordas = detalhe * alto
+        meios = tons * medio
+        ajuste = np.clip(ajuste_cor, -limite, limite) + bordas + meios
+        return (
+            partial(_aplicar, entrada, original, ajuste, luma=bordas + meios),
             {
                 "metodo": "multiescala_vae",
                 "contraste_luma": contraste,
@@ -137,9 +147,17 @@ def _guiadas(entrada, original, delta, guia):
                 "ganho_cor": cromatico,
                 "ganho_cor_fina": fino,
                 "compensacao_cor": amplo,
+                "sigma_cor": sigma_cor,
                 "tamanho_trabalho": list(tamanho),
             },
         )
+
+    for perfil in _perfis_guiados(contraste, textura):
+        yield compor(*perfil)
+        if perfil[0] == 7:
+            # Antes dos perfis mais fracos, preserve a cor de fundo com
+            # uma referência mais local. Calcule a banda só se necessário.
+            yield compor(8, 0.06, 0.40, 1.50, 1.75, 1.20, sigma_cor=2.5)
 
 
 def composicoes(entrada, regenerada, guia=None):

@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.3.9 ajusta a correção conforme a textura, o contraste e a margem de qualidade e só verifica as marcas depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
+> Protótipo do hackathon entre universidades. A versão 0.3.10 ajusta a luminosidade em cenas texturizadas e oferece uma etapa adicional de correção local de cor. Os leitores de marcas só avaliam a saída depois de gerar o PNG. O resultado de uma prova vale para os leitores, chaves e imagens avaliados.
 
 > [!CAUTION]
 > Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
@@ -81,7 +81,7 @@ Para regenerar e medir a distância perceptual, use o modo completo.
 .venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
 ```
 
-Exemplo de resultado abreviado da versão 0.3.9.
+Exemplo de resultado abreviado da versão 0.3.10.
 
 ```text
 gerada_00.png -> gerada_00.png | SSIM 0.9648 | LPIPS 0.0190 | processado_sem_confirmacao
@@ -113,16 +113,16 @@ Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são
 .venv/bin/python -m pytest -q -W error -p no:cacheprovider
 ```
 
-A suíte passou nos 203 testes automatizados. Na bateria com os modelos reais, as duas versões processaram os mesmos arquivos de entrada na GPU. O TrustMark Q conferiu cada PNG na CPU e na GPU.
+A suíte passou nos 217 testes automatizados. Na bateria com os modelos reais, o modo cego resolveu os três casos pendentes de TrustMark Q e RivaGAN nos dois dispositivos. As seis saídas passaram nas 72 releituras de TrustMark Q.
 
-| Grupo | Aprovados em 0.3.8 | Aprovados em 0.3.9 |
+| Conjunto | CPU | GPU |
 |---|---:|---:|
-| Histórico até a prova de 0.3.7 | 915/915 | 915/915 |
-| Prova anterior de 20 fontes | 74/77 | 77/77 |
-| Lote adicional usado no ajuste | 79/80 | 80/80 |
-| Prova inédita de 20 fontes | 76/79 | 76/79 |
+| Três pendências de 0.3.9 | 3/3 | 3/3 |
+| 18 imagens originais | 18/18 | 18/18 |
+| Regressão, incluindo os grupos acima | 72/72 | 1151/1151 |
+| Prova inédita de 20 fontes | 77/80 | 79/80 |
 
-As três pendências passaram com processamento integral nos dois dispositivos. A regressão na GPU aprovou as 1.072 entradas válidas de um total de 1.090. A CPU processou e aprovou uma seleção de 43 casos críticos. A prova inédita na GPU atingiu 96,20% de eficácia conjunta. Consulte as [medições, exclusões e limitações](docs/avaliacao.md).
+A CPU processou uma seleção dos casos de regressão. Na prova inédita, os dois dispositivos processaram as mesmas 80 entradas válidas. **76/80 (95%)** passaram em ambos. O TrustMark Q sinalizou as quatro saídas reprovadas. Nessa prova, a GPU gerou os mesmos arquivos nas versões 0.3.9 e 0.3.10. Consulte as [medições por família e os casos pendentes](docs/avaliacao.md).
 
 ## Estrutura do projeto
 

@@ -1,5 +1,69 @@
 # Prova independente e fidelidade visual
 
+## Modo cego da versão 0.3.10
+
+O programa escolhe a composição usando apenas a imagem, o SSIM e o LPIPS. A versão 0.3.10 preserva mais luminosidade na transição entre os ganhos de detalhe e tenta uma correção de cor mais local antes dos perfis de menor intensidade. Os detectores avaliam o arquivo depois da transformação. Consulte os [parâmetros de composição](operacao.md#limites-do-modo-completo).
+
+### Os três casos pendentes de 0.3.9
+
+Cada linha representa uma execução completa a partir do PNG marcado. A última coluna soma três releituras de TrustMark Q na GPU e nove na CPU, com uma, duas e quatro threads. A coluna de bits compara a leitura da mensagem inserida com o valor esperado.
+
+| Arquivo | Marca inserida | Processamento | SSIM | LPIPS | Bits corretos | Sinais de Q |
+|---|---|---|---:|---:|---:|---:|
+| `bsds_102061.jpg` | RivaGAN | CPU | 0,867339 | 0,084102 | 18/32 | 0/12 |
+| `bsds_102061.jpg` | RivaGAN | GPU | 0,866892 | 0,083946 | 18/32 | 0/12 |
+| `gerada_002.png` | RivaGAN | CPU | 0,886494 | 0,096158 | 18/32 | 0/12 |
+| `gerada_002.png` | RivaGAN | GPU | 0,885591 | 0,097282 | 19/32 | 0/12 |
+| `gerada_009.png` | DWT | CPU | 0,895623 | 0,021092 | 58/96 | 0/12 |
+| `gerada_009.png` | DWT | GPU | 0,895938 | 0,020454 | 53/96 | 0/12 |
+
+Em `gerada_002.png`, o RivaGAN recuperava os 32 bits nos dois dispositivos. A nova composição com `sigma_cor` de 2,5 reduziu os acertos para 18 e 19 bits. Para mensagens de 32 bits, a prova rejeita 28 ou mais acertos e também quatro ou menos, para cobrir a inversão.
+
+Em `bsds_102061.jpg` e `gerada_009.png`, o TrustMark Q sinalizava cada saída da GPU em 12 de 12 leituras. No primeiro caso o sinal só apareceu na saída anterior. No segundo, a fonte sem a marca de teste já acionava o leitor de Q. A entrada com DWT permaneceu válida porque o controle de DWT era negativo. A marca inserida em cada par e os demais sinais da saída são avaliados separadamente.
+
+### Regressão com entradas conhecidas
+
+O histórico inclui a prova anterior, usada agora para desenvolvimento. A GPU processou as 1.170 entradas. A CPU processou 54 casos críticos e as 18 imagens originais. A verificação de TrustMark Q e a medição de LPIPS foram repetidas nos dois dispositivos para cada saída. A CLI e a API local produziram os mesmos bytes do pipeline na GPU nos 54 casos críticos, inclusive após renomear as entradas.
+
+Na GPU, a versão 0.3.10 alterou 58 dos 1.170 PNGs da regressão. Em 57 deles, o refinamento da luminosidade elevou o SSIM e reduziu o LPIPS em relação à versão anterior. Em `gerada_002.png` com RivaGAN, a mudança de cor reduziu a correspondência dos bits com uma perda de fidelidade dentro dos limites. As 1.148 entradas que já passavam continuaram aprovadas.
+
+Os subgrupos se sobrepõem. A coluna de eficácia considera somente entradas com sinal inicial confirmado e controle negativo quando aplicável. O traço indica que o grupo completo não foi comparado com a versão anterior nesse dispositivo. As colunas de qualidade mostram os extremos entre todas as saídas, incluindo as excluídas e as releituras de LPIPS.
+
+| Conjunto | Processadas | Excluídas | Aprovadas em 0.3.9 | Aprovadas em 0.3.10 | Eficácia | SSIM mínimo | LPIPS máximo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Histórico anterior à prova de 0.3.9 na GPU | 1090 | 18 | 1072/1072 | 1072/1072 | 100,00% | 0,850249 | 0,099921 |
+| Prova de 0.3.9 na GPU | 80 | 1 | 76/79 | 79/79 | 100,00% | 0,854329 | 0,097282 |
+| 18 originais na GPU | 18 | 0 | 18/18 | 18/18 | 100,00% | 0,850304 | 0,088992 |
+| 18 originais na CPU | 18 | 0 | — | 18/18 | 100,00% | 0,851267 | 0,089505 |
+| Regressão na CPU | 72 | 0 | — | 72/72 | 100,00% | 0,851267 | 0,096438 |
+| Regressão na GPU | 1170 | 19 | 1148/1151 | 1151/1151 | 100,00% | 0,850249 | 0,099921 |
+
+### Prova com imagens inéditas
+
+Após fixar o código, foram sorteadas dez fotos de BSDS300 da partição `train` e geradas dez imagens com SD-Turbo. A comparação dos arquivos e dos pixels RGB em 512 × 512 confirmou que nenhuma dessas imagens repetia as 340 fontes anteriores. Cada fonte recebeu uma marca por vez. CPU e GPU processaram os mesmos 80 arquivos. A referência para SSIM e LPIPS-Alex v0.1 foi a entrada marcada. Os limites estritos foram SSIM > 0,85 e LPIPS < 0,10 sem arredondamento. A coluna conjunta exige aprovação das duas execuções para a mesma entrada.
+
+| Família | GPU em 0.3.9 | GPU em 0.3.10 | CPU em 0.3.10 | Ambas em 0.3.10 |
+|---|---:|---:|---:|---:|
+| TrustMark Q | 19/20 | 19/20 | 20/20 | 19/20 |
+| RivaGAN | 20/20 | 20/20 | 18/20 | 18/20 |
+| Stable Signature | 20/20 | 20/20 | 20/20 | 20/20 |
+| DWT | 20/20 | 20/20 | 19/20 | 19/20 |
+| Total | 79/80 | 79/80 | 77/80 | 76/80 |
+
+A eficácia conjunta foi de 95,00%. A comparação por SHA-256 confirmou que 0.3.9 e 0.3.10 geraram os mesmos PNGs nas 80 entradas inéditas da GPU. A melhora na regressão não se repetiu nesta amostra. Na CPU, o SSIM mínimo foi 0,853196 e o LPIPS máximo foi 0,097811. Na GPU, os valores foram 0,850051 e 0,096684, respectivamente.
+
+Em `bsds_20008.jpg` com TrustMark Q, o leitor confirmou a mensagem esperada na entrada. O PNG gerado na GPU acionou o leitor nas 12 releituras, com uma mensagem diferente da original. O controle e o PNG da CPU tiveram zero leituras positivas em 12 cada. O protocolo rejeita qualquer presença de Q na saída.
+
+- Em `bsds_68077.jpg` com RivaGAN, os dois leitores detectaram TrustMark Q na saída da CPU. O SSIM foi 0,855118 e o LPIPS foi 0,071863.
+- Em `gerada_002.png` com RivaGAN, o leitor da GPU detectou TrustMark Q na saída da CPU. O SSIM foi 0,861120 e o LPIPS foi 0,053648.
+- Em `bsds_20008.jpg` com DWT, os dois leitores detectaram TrustMark Q na saída da CPU. O SSIM foi 0,877329 e o LPIPS foi 0,069869.
+
+A reexecução de 0.3.9 na CPU foi restrita aos quatro pares com falha em pelo menos um dispositivo. Os vereditos da CPU foram os mesmos nas duas versões. Os três PNGs reprovados na CPU foram idênticos nas duas versões. Na saída aprovada da CPU para a entrada com TrustMark Q em `bsds_20008.jpg`, houve uma diferença de um nível em 57 pixels.
+
+A imagem inédita `gerada_002.png` tem o mesmo nome de uma das três entradas anteriores. As fontes e os arquivos marcados são diferentes. Na prova nova com RivaGAN, o PNG da CPU teve 21 acertos de 32 bits e as três leituras de TrustMark Q na GPU deram positivo. As nove leituras na CPU deram negativo. A discordância reprova o par pelo critério conjunto.
+
+Os resultados descrevem as combinações testadas. As quatro variantes de uma fonte compartilham a mesma cena. Uma leitura negativa não demonstra a ausência de qualquer outra marca.
+
 ## Modo cego da versão 0.3.9
 
 A versão 0.3.9 resolveu as três pendências da prova anterior. Nas 992 entradas válidas dos lotes de 0.3.8 e anteriores, a regressão na GPU passou de 989 para 992 aprovações. O teste adicional encontrou duas falhas durante o desenvolvimento. Após o ajuste, esse lote passou por completo e entrou na regressão. O teste de generalização usou 20 fontes inéditas e ficou fora da calibração.
