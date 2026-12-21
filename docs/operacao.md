@@ -10,7 +10,7 @@ A entrada e a saída não podem se sobrepor. A gravação exige um sistema de ar
 
 ## Limites do modo completo
 
-A versão 0.3.11 exige SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os limites são estritos. O campo `guia_vae` registra se o modo cego também usou a reconstrução determinística do autoencoder do SD-Turbo. Os demais modelos cadastrados usam a composição anterior. Em `etapas`, o elemento `cego` registra o `perfil` de composição, o índice da proposta selecionada e as medições em `tentativas`.
+A versão 0.3.12 exige SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os limites são estritos. O campo `guia_vae` registra se o modo cego também usou a reconstrução determinística do autoencoder do SD-Turbo. Os demais modelos cadastrados usam a composição anterior. Em `etapas`, o elemento `cego` registra o `perfil` de composição, o índice da proposta selecionada e as medições em `tentativas`.
 
 Nos perfis com guia, `contraste_luma` registra o desvio padrão da luminância e `textura_luma` mede a variação entre vizinhos. O primeiro perfil reduz `ganho_detalhe` de 0,72 até 0,68 conforme o contraste vai de 56 a 72 níveis. O campo `ganho_tons` indica a intensidade aplicada aos tons. Abaixo de seis níveis de textura, a primeira tentativa redistribui parte de `ganho_cor_fina` para `ganho_cor`. A transição é cúbica entre quatro e seis níveis. Se a proposta falhar nos limites de qualidade, o programa tenta o mesmo perfil sem a redistribuição e depois os demais perfis.
 
@@ -24,13 +24,23 @@ O perfil de 22 níveis considera três situações.
 - A atenuação se aproxima de 1,6% conforme a textura aumenta de 12 a 16 níveis ou o contraste aumenta de 96 a 112. Prevalece a transição mais avançada. O peso cresce entre LPIPS de 0,035 e 0,040.
 - Quando o LPIPS passa de 0,080, o plugin também considera uma redução que cresce até 1,2% em 0,090. Prevalece a maior entre essa redução e a já calculada para a cena.
 
-As duas últimas medidas ganham peso conforme o SSIM aumenta de 0,855 a 0,860. A atenuação global permanece limitada a 1,8%. O programa tenta refinar a proposta no máximo uma vez, sem repetir a difusão.
+As duas últimas medidas ganham peso conforme o SSIM aumenta de 0,855 a 0,860. A atenuação global permanece limitada a 1,8%. O programa tenta essa atenuação global no máximo uma vez, sem repetir a difusão.
 
 A partir de seis níveis de textura, o plugin também pode reduzir a correção em até 1,2%. O peso cresce até sete níveis. Nos perfis de 14 e 18 níveis, essa reserva ajuda quando o SSIM se aproxima do piso em cenas de textura moderada. No de 22 níveis, ela atende cenas com contraste abaixo de 36 e LPIPS acima de 0,05. Vale a maior redução aplicável, sem somar as margens.
 
 Durante esse refinamento, o perfil de 22 níveis também pode preservar mais luminosidade da entrada. O campo `atenuacao_luma` registra a fração retirada da correção de detalhe e tons antes de aplicar a atenuação global. A redução chega a 15% quando o contraste é 64, a textura é de pelo menos 16 níveis e o SSIM é de até 0,89. Ela cai a zero nos extremos de contraste de 56 e 72, em texturas de até 12 níveis ou com SSIM de pelo menos 0,90. A parte cromática recebe apenas a atenuação global.
 
-O campo `atenuacao` registra a fração retirada da correção global antes do arredondamento. Por exemplo, `0.004` reduz a correção em 0,4%. O relatório preserva as duas medições em `tentativas`. O índice `indice_selecionado` aponta para a imagem entregue, que pode ser a primeira se o refinamento não melhorar simultaneamente SSIM e LPIPS. O programa executa os detectores depois de gravar o PNG em memória.
+O campo `atenuacao` registra a fração retirada da correção global antes do arredondamento. Por exemplo, `0.004` reduz a correção em 0,4%. O relatório guarda as medições em `tentativas`.
+
+### Ajuste final da versão 0.3.12
+
+Quando o perfil `multiescala_vae` já atinge as metas e ambos os lados medem entre 256 e 1.024 pixels, o modo cego pode avaliar uma última correção. O ponto de partida é a proposta selecionada até aqui, já arredondada para oito bits. O programa calcula a diferença de cada canal em relação à entrada e separa sua luminância e sua cor. A seleção usa o contraste, a textura, o limite de cor, o SSIM e o LPIPS. O mesmo código atende à CPU e à GPU.
+
+- `ajuste_final.luma` e `ajuste_final.cor` indicam percentuais sobre a diferença. Valores negativos reduzem a diferença e valores positivos a reforçam.
+- `ajuste_final.sigma_luma` maior que zero restringe a correção de luminância aos detalhes. `ajuste_final.sigma_cor` maior que zero seleciona a variação suave de cor e só se aplica se `textura_luma` for no máximo 10. Ambos os desvios são expressos em pixels.
+- `indice_base` identifica a tentativa usada como referência. O campo `indice_selecionado` de `cego` identifica a imagem entregue. Os índices começam em zero.
+
+O programa mantém a proposta anterior se o SSIM não subir, se o LPIPS não cair ou se qualquer meta deixar de ser atendida. Uma tentativa rejeitada fica em `tentativas`. Quando a etapa aceita a correção, o campo `perfil` também contém `ajuste_final`. A difusão ocorre uma só vez. Os leitores examinam o PNG em memória depois da escolha dos pixels.
 
 O campo `peso` é nulo na composição multiescala e só se aplica à interpolação uniforme. Consulte o [protocolo de avaliação](avaliacao.md) para a comparação com a versão anterior.
 

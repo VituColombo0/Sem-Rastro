@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.3.11 ajusta a correção de cor em função da textura e oferece uma prova pareada na CPU e na GPU. Os leitores de marcas avaliam o PNG depois de definir seus pixels. Os resultados valem para as amostras, os leitores e as mensagens avaliados.
+> Protótipo do hackathon entre universidades. A versão 0.3.12 avalia uma correção final de luminância e cor no modo cego. Os leitores de marcas avaliam o PNG depois de definir seus pixels. Os resultados valem para as amostras, os leitores e as mensagens avaliados.
 
 > [!CAUTION]
 > Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
@@ -37,7 +37,7 @@ flowchart LR
     F --> G[PNG e relatório]
 ```
 
-No modo completo com SD-Turbo, o plugin combina uma regeneração por difusão e uma reconstrução determinística pelo autoencoder do modelo. Ajusta cor e luminosidade separadamente. Seleciona a primeira proposta com mudança de pixels, SSIM acima de 0,85 e LPIPS abaixo de 0,10. Pode reduzir a intensidade da correção uma vez e só aceita a mudança se o SSIM subir e o LPIPS cair. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
+No modo completo com SD-Turbo, o plugin combina uma regeneração por difusão e uma reconstrução determinística pelo autoencoder do modelo. Ajusta cor e luminosidade separadamente. Seleciona a primeira proposta com mudança de pixels, SSIM acima de 0,85 e LPIPS abaixo de 0,10. Pode atenuar a composição e depois ajustar a diferença entre a proposta e a entrada, sem repetir a difusão. Cada ajuste precisa elevar o SSIM e reduzir o LPIPS. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
 
 ## Requisitos
 
@@ -81,10 +81,10 @@ Para regenerar e medir a distância perceptual, use o modo completo.
 .venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
 ```
 
-Exemplo de resultado abreviado da versão 0.3.11.
+Exemplo abreviado da 0.3.12 na GPU.
 
 ```text
-gerada_00.png -> gerada_00.png | SSIM 0.9648 | LPIPS 0.0190 | processado_sem_confirmacao
+gerada_00.png -> gerada_00.png | SSIM 0.9649 | LPIPS 0.0189 | processado_sem_confirmacao
 ```
 
 O arquivo `relatorio.json` registra cada item. Confira também `resumo.json`. O estado `processado_sem_confirmacao` indica que os leitores disponíveis não sinalizaram a saída. A imagem pode conter marcas fora do alcance desses leitores.
@@ -113,17 +113,18 @@ Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são
 .venv/bin/python -m pytest -q -W error -p no:cacheprovider
 ```
 
-A suíte completa passou nos 267 testes automatizados. O ambiente leve com o extra `dev` executa 266 e informa a ausência da integração DWT. Instale os extras `dev` e `bateria` para executar todos.
+A suíte completa passou nos 300 testes automatizados. O ambiente leve com o extra `dev` executou 299 e pulou a integração DWT. Instale os extras `dev` e `bateria` para executar todos.
 
 | Conjunto | CPU | GPU | Aprovação nas duas |
 |---|---:|---:|---:|
-| Quatro pendências de 0.3.10 | 4/4 | 4/4 | 4/4 |
-| 18 imagens originais | 18/18 | 18/18 | 18/18 |
-| Seleção anterior, incluindo os grupos acima | 152/152 | 152/152 | 152/152 |
-| Histórico completo, incluindo a seleção | 1208/1231 | 1231/1231 | 1208/1231 |
-| Prova inédita de 20 fontes | 80/80 | 77/80 | **77/80** |
+| 26 pendências | 26/26 | 26/26 | 26/26 |
+| 18 originais | 18/18 | 18/18 | 18/18 |
+| Histórico da 0.3.11 | 1311/1311 | 1311/1311 | 1311/1311 |
+| Primeira prova incorporada | 80/80 | 80/80 | 80/80 |
+| Desenvolvimento completo | 1391/1391 | 1391/1391 | 1391/1391 |
+| Prova independente | 74/78 | 77/78 | 73/78 |
 
-Ambos os dispositivos processaram as mesmas 1.250 entradas históricas e as 80 inéditas. As 19 exclusões do histórico não atenderam aos critérios de entrada. Na prova inédita, **96,25%** das entradas passaram nos dois dispositivos. Consulte o [protocolo, as métricas e os casos pendentes](docs/avaliacao.md).
+O histórico já inclui os grupos de 26 e 18 entradas. A primeira prova entrou na calibração depois de revelar regressões. A prova independente usou outras 20 fontes, sorteadas com o código congelado. Nela, **93,59%** das entradas válidas passaram nos dois dispositivos. Consulte os [critérios, exclusões e resultados por marca](docs/avaliacao.md).
 
 ## Estrutura do projeto
 
@@ -132,6 +133,7 @@ semrastro/
 ├── plugins/          # etapas de transformação
 ├── detectores/       # medições de sinais e estrutura
 ├── composicao.py     # composição multiescala
+├── ajuste.py         # correção final de luminância e cor
 ├── percepcao.py      # LPIPS e limites de qualidade
 ├── pipeline.py       # normalização, execução e verificação final
 ├── cli.py            # linha de comando

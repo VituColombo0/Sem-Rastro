@@ -1,12 +1,22 @@
 """Transformação cega. O plugin não recebe identificadores ou leituras de marcas."""
 
+from dataclasses import asdict
 from typing import ClassVar
 
+from ..ajuste import aplicar_ajuste, escolher
 from ..composicao import composicoes, transicao_detalhe
 from ..detectores import qualidade
 from ..percepcao import META_LPIPS, META_SSIM, atende_metas, lpips
 from . import Plugin, Resultado, registrar
 from .regeneracao import Regeneracao
+
+
+def _melhora(anterior, nova):
+    return (
+        nova["atingiu_meta"]
+        and nova["ssim"] > anterior["ssim"]
+        and nova["lpips"] < anterior["lpips"]
+    )
 
 
 def _rampa(t):
@@ -91,7 +101,7 @@ def _atenuacao(perfil, ssim, distancia):
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.11"
+    versao = "0.3.12"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],
@@ -158,14 +168,26 @@ class Cego(Plugin):
                 if luma:
                     novo["atenuacao_luma"] = luma
                 medicao = avaliar(ajuste, novo)
-                if (
-                    medicao["atingiu_meta"]
-                    and medicao["ssim"] > base["ssim"]
-                    and medicao["lpips"] < base["lpips"]
-                ):
+                if _melhora(base, medicao):
                     selecionada = ajuste, novo, len(tentativas) - 1
             break
         imagem, perfil, indice = selecionada
+        anterior = tentativas[indice]
+        # O ajuste opera na escala nativa do guia. Fora desta faixa a
+        # difusão e a composição originais continuam disponíveis.
+        if (
+            anterior["atingiu_meta"]
+            and perfil["metodo"] == "multiescala_vae"
+            and min(rgb.size) >= 256
+            and max(rgb.size) <= 1024
+        ):
+            plano = escolher(perfil, anterior["ssim"], anterior["lpips"])
+            # A correção de cor suavizada é reservada às texturas leves.
+            if plano is not None and (not plano.sigma_cor or perfil["textura_luma"] <= 10):
+                proposta = aplicar_ajuste(rgb, imagem, plano)
+                novo = {**perfil, "ajuste_final": asdict(plano), "indice_base": indice}
+                if _melhora(anterior, avaliar(proposta, novo)):
+                    imagem, perfil, indice = proposta, novo, len(tentativas) - 1
         return Resultado(
             imagem,
             {

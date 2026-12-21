@@ -1,5 +1,99 @@
 # Prova independente e fidelidade visual
 
+## Modo cego da versão 0.3.12
+
+A versão resolveu as **26 pendências da 0.3.11** nos dois dispositivos. Na prova independente, passou em **73/78 (93,59%)** das entradas válidas nas duas plataformas. A 0.3.11 havia passado em 70/78 com os mesmos arquivos. Nenhuma entrada aprovada na versão anterior perdeu a aprovação no mesmo dispositivo.
+
+### Como o ajuste foi escolhido
+
+A calibração usou os resultados de imagens conhecidas, incluindo as reprovações. O processo comparou correções de luminância e cor por faixas de contraste, textura, limite de cor, SSIM e LPIPS. A árvore de decisão tem 31 grupos finais com pelo menos 45 observações e 11 fontes diferentes por grupo. Uma observação corresponde a uma entrada marcada em um dispositivo. A CPU e a GPU usam a mesma regra.
+
+O plugin avalia no máximo uma correção final sobre a proposta já quantizada. Só a aceita se os pixels continuarem diferentes da entrada, o SSIM aumentar, o LPIPS diminuir e as metas continuarem atendidas. O processador não recebe nome de arquivo, identificador da amostra, marca ou leitura dos detectores. Veja os [campos do relatório](operacao.md#ajuste-final-da-versão-0312).
+
+A primeira candidata passou no histórico da GPU. Na prova seguinte, com 20 fontes e 80 entradas, ela passou em 73. Cinco falhas já existiam na 0.3.11. Duas eram regressões em `bsds_43083.jpg` com RivaGAN e em `gerada_008.png` com Stable Signature. A execução dessa candidata na CPU foi interrompida. O lote passou a fazer parte do desenvolvimento. A prova independente abaixo usa outro sorteio.
+
+### Comparação com a 0.3.11
+
+As duas versões processaram as mesmas entradas. As colunas de aprovação exigem sucesso na CPU e na GPU ao mesmo tempo. As colunas de qualidade incluem todas as saídas, até as excluídas da eficácia, e consideram o maior LPIPS entre relatório e conferências.
+
+| Conjunto | Entradas | Excluídas | 0.3.11 | 0.3.12 | SSIM mínimo | LPIPS máximo |
+|---|---:|---:|---:|---:|---:|---:|
+| 26 pendências | 26 | 0 | 0/26 | 26/26 | 0,858035 | 0,097152 |
+| 18 originais | 18 | 0 | 18/18 | 18/18 | 0,850304 | 0,089505 |
+| Histórico da 0.3.11 | 1330 | 19 | 1285/1311 | 1311/1311 | 0,850051 | 0,099725 |
+| Primeira prova incorporada | 80 | 0 | 73/80 | 80/80 | 0,854108 | 0,092330 |
+| Desenvolvimento completo | 1410 | 19 | 1358/1391 | 1391/1391 | 0,850051 | 0,099725 |
+| Prova independente | 80 | 2 | 70/78 | 73/78 | 0,851108 | 0,097208 |
+
+Os dois primeiros grupos já fazem parte do histórico. A versão 0.3.12 processou 1.410 entradas de desenvolvimento e 80 independentes em cada dispositivo. As 2.980 saídas atingiram SSIM maior que 0,85 e LPIPS menor que 0,10. O menor SSIM foi 0,850051 e o maior LPIPS foi 0,099725. A margem estreita exige comparar os valores sem arredondamento.
+
+No desenvolvimento, a etapa aceitou 605 ajustes na CPU e 605 na GPU. Cada ajuste melhorou as duas métricas em relação à proposta imediatamente anterior. A ordem de execução na CPU também pode afetar os pixels. Em quatro saídas sem ajuste final, uma das métricas piorou menos de 0,000005 em relação ao arquivo histórico. A 0.3.11 reproduziu os mesmos quatro PNGs da 0.3.12 ao processar essas entradas com o modelo já aquecido.
+
+### Verificação dos 26 casos
+
+Na versão anterior, 23 reprovações ocorreram no processamento pela CPU e três pela GPU. O TrustMark Q sinalizou 23 saídas, inclusive casos com outras marcas inseridas. O RivaGAN detectou duas mensagens diretas e uma invertida. A nova execução gerou 52 PNGs para esse grupo. As 624 releituras do TrustMark Q foram negativas.
+
+<details>
+<summary>Ver dispositivo da falha anterior e qualidade da saída corrigida</summary>
+
+| Arquivo | Fonte | Marca inserida | Dispositivo | Sinal na 0.3.11 | SSIM | LPIPS máximo |
+|---|---|---|---|---|---:|---:|
+| `bsds_296007.jpg` | `d271c849ec0a` | Stable Signature | CPU | TrustMark Q | 0,927663 | 0,056657 |
+| `bsds_42049.jpg` | `a947a1fc0f0f` | Stable Signature | CPU | TrustMark Q | 0,954976 | 0,019768 |
+| `bsds_33039.jpg` | `9a54f363c4ab` | RivaGAN | CPU | TrustMark Q | 0,942982 | 0,072879 |
+| `bsds_42049.jpg` | `a947a1fc0f0f` | RivaGAN | CPU | TrustMark Q | 0,910242 | 0,040899 |
+| `gerada_020.png` | `581ba0c2b85f` | RivaGAN | CPU | RivaGAN | 0,869467 | 0,075158 |
+| `1_032.png` | `0d3f1cacbe75` | TrustMark Q | CPU | TrustMark Q | 0,924512 | 0,085786 |
+| `1_029.png` | `0964b739f486` | RivaGAN | CPU | TrustMark Q | 0,903000 | 0,080878 |
+| `1_033.png` | `a39aeffb74fa` | Stable Signature | CPU | TrustMark Q | 0,903965 | 0,065154 |
+| `1_036.png` | `781d434d7907` | Stable Signature | CPU | TrustMark Q | 0,893518 | 0,042341 |
+| `1_037.png` | `4493bedecf3b` | Stable Signature | CPU | TrustMark Q | 0,895293 | 0,051377 |
+| `0_037.png` | `9e09f5368a79` | RivaGAN | CPU | TrustMark Q | 0,868516 | 0,080957 |
+| `gerada_002.png` | `6829323fbe8a` | Stable Signature | CPU | TrustMark Q | 0,860197 | 0,080064 |
+| `gerada_003.png` | `79c014638337` | DWT | CPU | TrustMark Q | 0,868685 | 0,055397 |
+| `bsds_253055.jpg` | `9e7248e46832` | DWT | CPU | TrustMark Q | 0,875912 | 0,058807 |
+| `bsds_296059.jpg` | `9601b534d812` | Stable Signature | CPU | TrustMark Q | 0,921659 | 0,046162 |
+| `gerada_007.png` | `8a83e288a177` | DWT | CPU | TrustMark Q | 0,870884 | 0,045869 |
+| `bsds_220075.jpg` | `0fcc3e2e5b34` | TrustMark Q | CPU | TrustMark Q | 0,928466 | 0,047707 |
+| `bsds_86000.jpg` | `216fca8c3f04` | Stable Signature | CPU | TrustMark Q | 0,933207 | 0,026223 |
+| `gerada_005.png` | `575547c9152a` | RivaGAN | CPU | RivaGAN | 0,869365 | 0,070894 |
+| `bsds_159008.jpg` | `ce52eb682bc3` | Stable Signature | CPU | TrustMark Q | 0,928990 | 0,034260 |
+| `bsds_54082.jpg` | `b5a25d284128` | RivaGAN | CPU | RivaGAN invertida | 0,860273 | 0,097152 |
+| `gerada_001.png` | `82bd24b1d9ae` | RivaGAN | CPU | TrustMark Q | 0,860137 | 0,041161 |
+| `gerada_005.png` | `211dd4f0d2aa` | RivaGAN | CPU | TrustMark Q | 0,880466 | 0,066308 |
+| `bsds_54005.jpg` | `dd779e6b4a42` | Stable Signature | GPU | TrustMark Q | 0,910800 | 0,072147 |
+| `gerada_001.png` | `8ffaed84d5dd` | Stable Signature | GPU | TrustMark Q | 0,901086 | 0,032775 |
+| `gerada_009.png` | `ceec0d901f06` | Stable Signature | GPU | TrustMark Q | 0,865643 | 0,034679 |
+
+Os primeiros 12 caracteres do SHA-256 da fonte distinguem imagens de mesmo nome.
+
+</details>
+
+### Prova independente com 20 novas fontes
+
+Depois de fixar o código, o ensaio sorteou dez fotos do conjunto de treino do BSDS300 e gerou dez imagens com SD-Turbo. A conferência dos pixels RGB a 512 × 512 verificou a separação de 400 fontes anteriores e de outras 100 imagens locais. Cada fonte recebeu as quatro marcas separadamente. Os critérios de entrada excluíram `bsds_55067.jpg` com Stable Signature, cuja marca inicial atingiu 40/48 bits, e `gerada_005.png` com TrustMark Q, cujo controle já tinha sinal.
+
+| Marca | Entradas | Excluídas | 0.3.11 | 0.3.12 | SSIM mínimo | LPIPS máximo |
+|---|---:|---:|---:|---:|---:|---:|
+| DWT | 20 | 0 | 20/20 | 20/20 | 0,854393 | 0,091786 |
+| TrustMark Q | 20 | 1 | 19/19 | 19/19 | 0,882971 | 0,086168 |
+| Stable Signature | 20 | 1 | 15/19 | 17/19 | 0,854407 | 0,064797 |
+| RivaGAN | 20 | 0 | 16/20 | 17/20 | 0,851108 | 0,097208 |
+
+A CPU aprovou 74/78 e a GPU aprovou 77/78. Uma execução de conferência com um processo de CPU e a repetição com dois processos concordaram nos 80 vereditos. As duas execuções geraram 79 PNGs idênticos. Em `bsds_106020.jpg` com TrustMark Q, 75 dos 262.144 pixels diferiram em até um nível por canal. Em cada caso, a releitura de TrustMark Q usou três passagens na GPU e três em cada configuração de uma, duas e quatro threads na CPU.
+
+| Arquivo | Marca inserida | Processamento | Sinal na saída | SSIM | LPIPS máximo |
+|---|---|---|---|---:|---:|
+| `bsds_67079.jpg` | Stable Signature | CPU | TrustMark Q em 12/12 releituras | 0,936149 | 0,047112 |
+| `gerada_009.png` | Stable Signature | CPU | TrustMark Q em 12/12 releituras | 0,877920 | 0,031984 |
+| `bsds_103041.jpg` | RivaGAN | CPU | TrustMark Q em 3/12 releituras | 0,876357 | 0,085152 |
+| `gerada_000.png` | RivaGAN | CPU | 28/32 bits | 0,857609 | 0,084269 |
+| `gerada_008.png` | RivaGAN | GPU | TrustMark Q em 12/12 releituras | 0,867913 | 0,066289 |
+
+As cinco saídas reprovadas são idênticas em bytes às da versão anterior. Nos quatro casos de TrustMark Q, as leituras da fonte e da entrada foram negativas. O sinal apareceu somente na saída. Em `gerada_000.png` com RivaGAN, a leitura de 28/32 bits superou o limiar de 85%. Os nomes podem se repetir entre sorteios. A prova independente permaneceu fora da calibração.
+
+A execução usou um Intel Core Ultra 9 285K e uma GeForce RTX 5070. A CLI e a API geraram os mesmos PNGs que o pipeline em 100 entradas renomeadas na GPU. A verificação de metadados preservou os pixels de 76 arquivos em sete formatos. Para repetir o ensaio com outras fontes, consulte [como executar a prova pareada](#como-repetir-uma-prova-pareada).
+
 ## Modo cego da versão 0.3.11
 
 O Sem-Rastro usa a textura, o contraste e as métricas da própria imagem para ajustar a intensidade da transformação. O refinamento só substitui a primeira proposta aprovada se aumentar o SSIM e reduzir o LPIPS. Os leitores recebem o PNG final e não provocam novas tentativas. Veja os [parâmetros de operação](operacao.md#limites-do-modo-completo).
