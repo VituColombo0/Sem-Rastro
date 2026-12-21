@@ -13,6 +13,7 @@ from PIL import Image, ImageOps
 from semrastro import detectores
 from semrastro.arquivos import publicar, publicar_json
 from semrastro.experimentos import amostras, medir, nova_execucao, referencia
+from semrastro.imagens import validar
 from semrastro.percepcao import META_LPIPS, META_SSIM, atende_metas, lpips
 from semrastro.pipeline import COMPLETO
 
@@ -37,8 +38,14 @@ def carga(semente, familia, identificador):
 
 
 def correspondencia(esperado, lido):
+    esperado = np.asarray(esperado)
     bits = np.asarray(lido).flatten()
-    if esperado.shape != bits.shape or not np.isin(bits, [0, 1]).all():
+    if (
+        not bits.size
+        or esperado.shape != bits.shape
+        or not np.isin(esperado, [0, 1]).all()
+        or not np.isin(bits, [0, 1]).all()
+    ):
         raise ValueError("Bits ausentes ou inválidos")
     acertos = int(np.count_nonzero(esperado == bits))
     return {
@@ -79,7 +86,7 @@ class Ensaio:
     def conferir(self, img, bits):
         if self.familia == "trustmark":
             texto, presente, _ = detectores.modelo_trustmark().decode(img.convert("RGB"))
-            if presente is None:
+            if not isinstance(presente, (bool, np.bool_)):
                 raise ValueError("Leitura TrustMark inconclusiva")
             return {
                 "positivo": bool(presente),
@@ -95,14 +102,29 @@ class Ensaio:
         return correspondencia(bits, dec.decode(bgr, self.metodo))
 
 
+def fonte_rgb(arquivo):
+    with Image.open(arquivo) as original:
+        validar(original)
+        return ImageOps.fit(
+            ImageOps.exif_transpose(original).convert("RGB"),
+            (512, 512),
+            method=Image.Resampling.LANCZOS,
+        )
+
+
 def preparar(pasta, desenvolvimento):
-    usados = {referencia(f)["sha256"] for f in amostras(desenvolvimento, {".png", ".jpg", ".jpeg"})}
+    extensoes = {".png", ".jpg", ".jpeg"}
+    usados = {
+        sha256(fonte_rgb(f).tobytes()).hexdigest() for f in amostras(desenvolvimento, extensoes)
+    }
     fontes = []
-    for f in amostras(pasta, {".png", ".jpg", ".jpeg"}):
+    for f in amostras(pasta, extensoes):
         info = referencia(f)
-        if info["sha256"] in usados:
+        pixels = sha256(fonte_rgb(f).tobytes()).hexdigest()
+        if pixels in usados:
             raise ValueError(f"Fonte duplicada ou já usada no desenvolvimento: {f.name}")
-        usados.add(info["sha256"])
+        usados.add(pixels)
+        info["sha256_rgb512"] = pixels
         fontes.append((f, info))
     return fontes
 
@@ -127,6 +149,14 @@ def rastrear_sinais(relatorio, controle, entrada):
     return rastreio
 
 
+def sinal(leitura):
+    return leitura["positivo"] or leitura.get("invertida", False)
+
+
+def entrada_valida(antes, controle):
+    return antes["positivo"] and antes.get("mensagem_confere", True) and not sinal(controle)
+
+
 def avaliar(prova, img, bits, destino):
     # O arquivo não marcado existe apenas como controle. A única entrada do
     # processador é a imagem marcada. Não há segunda tentativa após o veredito.
@@ -144,11 +174,10 @@ def avaliar(prova, img, bits, destino):
         controle = prova.conferir(img, bits)
         distancia_fonte = lpips(img, final)
     q = saida.relatorio["qualidade"]
-    valida = antes["positivo"] and antes.get("mensagem_confere", True) and not controle["positivo"]
+    valida = entrada_valida(antes, controle)
     conjunta = (
         valida
-        and not depois["positivo"]
-        and not depois.get("invertida", False)
+        and not sinal(depois)
         and q["atingiu_meta"]
         and atende_metas(q["ssim"], q["lpips"])
         and not q["pixels_identicos"]
@@ -174,9 +203,9 @@ def consolidar(linhas):
     return {
         "processadas": len(linhas),
         "positivas_antes": sum(item["antes"]["positivo"] for item in linhas),
-        "falsos_positivos_controle": sum(item["controle"]["positivo"] for item in linhas),
+        "falsos_positivos_controle": sum(sinal(item["controle"]) for item in linhas),
         "validas": len(validas),
-        "negativas_depois_entre_validas": sum(not item["depois"]["positivo"] for item in validas),
+        "negativas_depois_entre_validas": sum(not sinal(item["depois"]) for item in validas),
         "inversoes_entre_validas": sum(item["depois"].get("invertida", False) for item in validas),
         "casos_com_sinal_apenas_na_saida": sum(
             any(s["apenas_na_saida"] for s in item.get("rastreio_sinais", {}).values())
@@ -190,6 +219,12 @@ def consolidar(linhas):
         "lpips_maximo": max((q["lpips"] for q in qs), default=None),
         "lpips_fonte_medio": mean(item["lpips_fonte"] for item in linhas) if linhas else None,
     }
+
+
+def codigo_saida(grupos, erros):
+    if erros or not grupos or any(not g["validas"] for g in grupos.values()):
+        return 1
+    return 3 if any(g["atingiram_criterio"] != g["validas"] for g in grupos.values()) else 0
 
 
 def main():
@@ -227,12 +262,12 @@ def main():
         linhas = []
         for arquivo, info in fontes:
             try:
-                with Image.open(arquivo) as original:
-                    img = ImageOps.fit(
-                        ImageOps.exif_transpose(original).convert("RGB"),
-                        (512, 512),
-                        method=Image.Resampling.LANCZOS,
-                    )
+                img = fonte_rgb(arquivo)
+                if (
+                    referencia(arquivo)["sha256"] != info["sha256"]
+                    or sha256(img.tobytes()).hexdigest() != info["sha256_rgb512"]
+                ):
+                    raise ValueError("A fonte mudou após a preparação da prova")
                 bits = carga(semente, familia, info["sha256"])
                 destino = pasta / familia / info["sha256"]
                 dados = avaliar(prova, img, bits, destino)
@@ -257,8 +292,9 @@ def main():
         grupos[familia] = consolidar(linhas)
         print(grupos[familia], flush=True)
         del prova
-    publicar_json(pasta / "resumo.json", {"grupos": grupos, "erros": erros})
-    return int(bool(erros) or any(not g["validas"] for g in grupos.values()))
+    codigo = codigo_saida(grupos, erros)
+    publicar_json(pasta / "resumo.json", {"grupos": grupos, "erros": erros, "codigo_saida": codigo})
+    return codigo
 
 
 if __name__ == "__main__":

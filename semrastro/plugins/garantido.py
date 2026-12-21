@@ -58,8 +58,15 @@ def _atenuacao(perfil, ssim, distancia):
     contraste = perfil["contraste_luma"]
     margem = _rampa((72 - contraste) / 12)
     base = margem * max(perceptual, estrutural)
+    # Em áreas lisas já há um perfil de cor próprio. Ative a margem
+    # complementar de forma contínua entre seis e sete níveis de textura.
+    reserva = 0.012 * _rampa(perfil.get("textura_luma", 0.0) - 6)
     if not forte:
-        return base
+        # Nos perfis intermediários, o detalhe já é menor. Reserve margem
+        # estrutural nas regiões de textura moderada antes de chegar ao piso.
+        perto = _rampa((META_SSIM + 0.015 - ssim) / 0.005)
+        peso = _rampa((distancia - 0.04) / 0.01) * margem * (1 - _textura_densa(perfil))
+        return max(base, reserva * perto * peso)
 
     # No perfil mais forte, bordas e texturas densas podem justificar um
     # recuo mesmo quando a margem original é zero. Use o maior dos sinais
@@ -74,13 +81,17 @@ def _atenuacao(perfil, ssim, distancia):
     # Perto do teto de LPIPS, tente reduzir o desvio mesmo em áreas lisas.
     # Preserve a proteção junto ao piso de SSIM e não acumule atenuações.
     protecao = 0.012 * _rampa((distancia - 0.08) / 0.01) * folga
-    return max(ajustada, protecao)
+    # Em cenas de baixo contraste, pequenas variações de cor podem ter
+    # peso perceptual alto mesmo com SSIM confortável.
+    baixo_contraste = _rampa((36 - contraste) / 8)
+    cor = reserva * baixo_contraste * _rampa((distancia - 0.05) / 0.01)
+    return max(ajustada, protecao, cor)
 
 
 @registrar
 class Cego(Plugin):
     nome = "cego"
-    versao = "0.3.10"
+    versao = "0.3.11"
     requer = (*Regeneracao.requer, "torchvision", "torchmetrics")
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],

@@ -70,10 +70,12 @@ def main():
         if args.novo_lote:
             from uuid import uuid4
 
+            if args.saida.is_symlink():
+                raise ValueError("Use uma pasta de saída real, sem link simbólico")
             args.saida = args.saida / ("lote-" + uuid4().hex[:12])
             print(f"Saída: {args.saida}")
         saida, lote, ignorados = planejar_lote(args.entrada, args.saida)
-        saida.mkdir(parents=True, exist_ok=True)
+        saida.mkdir(parents=True, exist_ok=not args.novo_lote)
         itens = {}
         resumo = {
             "ordem": [x.nome for x in plano],

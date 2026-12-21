@@ -9,6 +9,7 @@ from PIL import Image
 from semrastro import detectores as D
 from semrastro.arquivos import publicar_json
 from semrastro.experimentos import amostras, medir, nova_execucao, referencia, resumo_tempo
+from semrastro.percepcao import META_SSIM, atende_metas
 from semrastro.pipeline import COMPLETO
 from semrastro.plugins.regeneracao import Regeneracao
 
@@ -54,10 +55,15 @@ def sinais(img):
 
 def taxas(linhas, chave):
     positivos = [r for r in linhas if r["antes"][chave]]
-    ausentes = sum(not r["depois"][chave] for r in positivos)
+
+    def detectada(r):
+        depois = r["depois"]
+        return depois[chave] or (chave == "marca_presente" and depois.get("invertida", False))
+
+    ausentes = sum(not detectada(r) for r in positivos)
     return {
         "positivos_iniciais": len(positivos),
-        "positivos_finais": sum(r["depois"][chave] for r in linhas),
+        "positivos_finais": sum(detectada(r) for r in linhas),
         "sem_sinal_entre_positivos": ausentes,
         "fracao_condicional": ausentes / len(positivos) if positivos else None,
     }
@@ -72,26 +78,33 @@ def consolidar(linhas):
     lpips = [
         r["relatorio"]["qualidade"]["lpips"]
         for r in linhas
-        if "lpips" in r["relatorio"]["qualidade"]
+        if r["relatorio"]["qualidade"].get("lpips") is not None
+    ]
+    sem_sinais = [
+        r["relatorio"]["qualidade"]
+        for r in linhas
+        if r["antes"]["marca_presente"]
+        and r["antes"]["trustmark"]
+        and not r["depois"]["marca_presente"]
+        and not r["depois"].get("invertida", False)
+        and not r["depois"]["trustmark"]
+        and r["relatorio"]["estado"] in {"processado_sem_confirmacao", "ok"}
+        and r["relatorio"]["arquivo_final"]["limpo"]
+        and not r["relatorio"]["qualidade"].get("pixels_identicos", False)
     ]
     return {
         "lpips_medio": mean(lpips) if lpips else None,
         "n": len(linhas),
         "tempo": resumo_tempo(linhas),
         "ssim": mean(ssims) if ssims else None,
-        "ssim_085": sum(x >= 0.85 for x in ssims),
+        "ssim_085": sum(x > META_SSIM for x in ssims),
         "ssim_minimo": min(ssims) if ssims else None,
         "ambas_antes": sum(
             r["antes"]["marca_presente"] and r["antes"]["trustmark"] for r in linhas
         ),
-        "ambas_removidas_ssim_acima_085": sum(
-            r["antes"]["marca_presente"]
-            and r["antes"]["trustmark"]
-            and not r["depois"]["marca_presente"]
-            and not r["depois"]["trustmark"]
-            and r["relatorio"]["estado"] in {"processado_sem_confirmacao", "ok"}
-            and (r["relatorio"]["qualidade"]["ssim"] or 0) > 0.85
-            for r in linhas
+        "ambas_removidas_ssim_acima_085": sum((q["ssim"] or 0) > META_SSIM for q in sem_sinais),
+        "ambas_removidas_ssim_e_lpips": sum(
+            atende_metas(q["ssim"], q.get("lpips")) for q in sem_sinais
         ),
         "dwt": taxas(linhas, "marca_presente"),
         "trustmark": taxas(linhas, "trustmark"),

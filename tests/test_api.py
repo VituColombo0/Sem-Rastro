@@ -135,3 +135,19 @@ def test_sinal_persistente_na_api(cliente, completo_simulado):
         resposta = enviar(cliente, "verificado")
     assert resposta.status_code == 200
     assert resposta.json()["relatorio"]["estado"] == "sinal_detectado"
+
+
+def test_tipo_de_upload_com_sufixo(cliente):
+    assert (
+        enviar(
+            cliente, headers={"Content-Type": "multipart/form-dataXYZ; boundary=demo"}
+        ).status_code
+        == 415
+    )
+
+
+def test_erro_do_processador_nao_e_upload_invalido(cliente):
+    with patch.object(api, "executar", side_effect=OSError("falha interna")):
+        resposta = enviar(cliente)
+    assert resposta.status_code == 503
+    assert "falha interna" not in resposta.text

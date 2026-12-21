@@ -9,6 +9,8 @@ import numpy as np
 from PIL import Image
 from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 
+from ..imagens import MAX_LADO, MAX_PIXELS
+
 REV_CLASSIF = "c7e223baf11bc40528af364ba7bdea030ef42f9e"
 
 
@@ -59,11 +61,48 @@ def c2pa_bytes(dados: bytes, mime: str = "image/jpeg") -> dict:
         return {"c2pa": None, "estado": "erro", "motivo": type(exc).__name__}
 
 
+def _tamanho_png(cabecalho):
+    """Tamanho descomprimido com um byte de filtro por linha, sem entrelaçamento."""
+    largura = int.from_bytes(cabecalho[:4], "big")
+    altura = int.from_bytes(cabecalho[4:8], "big")
+    bits, tipo, compressao, filtro, entrelacado = cabecalho[8:]
+    canais = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(tipo)
+    if (
+        min(largura, altura) < 1
+        or max(largura, altura) > MAX_LADO
+        or largura * altura > MAX_PIXELS
+        or not canais
+        or bits not in (1, 2, 4, 8, 16)
+        or (tipo not in (0, 3) and bits < 8)
+        or (tipo == 3 and bits == 16)
+        or compressao
+        or filtro
+        or entrelacado
+    ):
+        raise ValueError("Cabeçalho fora do contrato do PNG de saída")
+    return altura * (1 + (largura * canais * bits + 7) // 8)
+
+
+def _consumir_idat(fluxo, dados, restante):
+    # O Pillow pode concluir a imagem ao receber a última linha, antes do
+    # fim de zlib. Verifique o fluxo completo sem materializar outra foto.
+    while dados:
+        parte = fluxo.decompress(dados, min(restante + 1, 65536))
+        restante -= len(parte)
+        if restante < 0 or fluxo.unused_data:
+            raise ValueError("Dados excedentes no IDAT")
+        dados = fluxo.unconsumed_tail
+    return restante
+
+
 def _blocos(dados):
     if not dados.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ValueError("Assinatura PNG inválida")
     offset = 8
     tipos = set()
+    fluxo = zlib.decompressobj()
+    restante = 0
+    anterior = None
     while offset + 12 <= len(dados):
         n = int.from_bytes(dados[offset : offset + 4], "big")
         fim = offset + 8 + n
@@ -76,10 +115,17 @@ def _blocos(dados):
             raise ValueError("CRC inválido")
         if (not tipos and bloco != "IHDR") or (bloco == "IHDR" and (tipos or n != 13)):
             raise ValueError("Cabeçalho inválido")
+        if bloco == "IHDR":
+            restante = _tamanho_png(dados[offset + 8 : fim])
+        elif bloco == "IDAT":
+            if "IDAT" in tipos and anterior != "IDAT":
+                raise ValueError("Blocos IDAT separados")
+            restante = _consumir_idat(fluxo, memoryview(dados)[offset + 8 : fim], restante)
+        anterior = bloco
         tipos.add(bloco)
         offset = fim + 4
         if bloco == "IEND":
-            if n or offset != len(dados) or "IDAT" not in tipos:
+            if n or offset != len(dados) or restante or not fluxo.eof:
                 raise ValueError("Fim de PNG inválido")
             return tipos
     raise ValueError("PNG truncado")
@@ -92,7 +138,7 @@ def verificar_arquivo(dados: bytes) -> dict:
         with Image.open(io.BytesIO(dados), formats=["PNG"]) as img:
             img.load()
             tem_exif = bool(img.getexif())
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, zlib.error) as exc:
         return {
             "limpo": False,
             "estado": "invalido",
@@ -123,10 +169,15 @@ def medir_trustmark(img):
         versao = None
     registro = {"detector": "TrustMark", "versao": versao, "modelo": "Q"}
     try:
-        sinal = trustmark(img)["trustmark"]
+        resultado = trustmark(img)
+        sinal = resultado["trustmark"]
         if not isinstance(sinal, bool):
             raise ValueError("Leitura do detector inválida")
-        return {**registro, "estado": "detectado" if sinal else "nao_detectado"}
+        return {
+            **registro,
+            "estado": "detectado" if sinal else "nao_detectado",
+            "leituras": resultado.get("leituras", {}),
+        }
     except ImportError:
         return {**registro, "estado": "nao_executado", "motivo": "dependencia_indisponivel"}
     except Exception as exc:
@@ -156,9 +207,15 @@ def marca_dwt(img: Image.Image, texto: str = MARCA_TESTE) -> dict:
     dec = WatermarkDecoder("bytes", len(texto.encode()) * 8)
     lido = dec.decode(cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2BGR), "dwtDctSvd")
     esp = np.unpackbits(np.frombuffer(texto.encode(), np.uint8))
-    got = np.unpackbits(np.frombuffer(bytes(lido), np.uint8))[: len(esp)]
+    got = np.unpackbits(np.frombuffer(bytes(lido), np.uint8))
+    if not len(esp) or len(got) != len(esp):
+        raise ValueError("Leitura DWT incompleta ou incompatível")
     acerto = float((esp == got).mean() * 100)
-    return {"bits_ok_pct": round(acerto, 4), "marca_presente": acerto >= 85}
+    return {
+        "bits_ok_pct": round(acerto, 4),
+        "marca_presente": acerto >= 85,
+        "invertida": acerto <= 15,
+    }
 
 
 _CLASSIF = {}
@@ -187,25 +244,36 @@ def parece_ia(img: Image.Image, modelo: str = "umm-maybe/AI-image-detector") -> 
 _TM = {}
 
 
-def modelo_trustmark():
-    """Instância compartilhada pelo leitor e pelo restaurador Q."""
+def modelo_trustmark(dispositivo=None):
+    """Carrega o leitor Q sob demanda. O pipeline nunca carrega o removedor."""
     from trustmark import TrustMark
 
-    if "tm" not in _TM:
-        _TM["tm"] = TrustMark(verbose=False, model_type="Q", loadRemover=False)
-    return _TM["tm"]
+    if dispositivo not in _TM:
+        opcoes = {"device": dispositivo} if dispositivo else {}
+        _TM[dispositivo] = TrustMark(verbose=False, model_type="Q", loadRemover=False, **opcoes)
+    return _TM[dispositivo]
+
+
+def _presenca(modelo, rgb):
+    _, presente, _ = modelo.decode(rgb)
+    if not isinstance(presente, (bool, np.bool_)):
+        raise ValueError("Detector não retornou uma leitura")
+    return bool(presente)
 
 
 def trustmark(img: Image.Image) -> dict:
-    _, presente, _ = modelo_trustmark().decode(img.convert("RGB"))
-    if presente is None:
-        raise ValueError("Detector não retornou uma leitura")
-    return {"trustmark": bool(presente)}
+    """Um positivo em qualquer leitor disponível sinaliza o PNG."""
+    modelo = modelo_trustmark()
+    rgb = img.convert("RGB")
+    dispositivo = str(modelo.device)
+    leituras = {dispositivo: _presenca(modelo, rgb)}
+    if dispositivo != "cpu":
+        leituras["cpu"] = _presenca(modelo_trustmark("cpu"), rgb)
+    return {"trustmark": any(leituras.values()), "leituras": leituras}
 
 
 def inserir_trustmark(img: Image.Image, texto: str = "semrastro") -> Image.Image:
-    trustmark(img)
-    return _TM["tm"].encode(img.convert("RGB"), texto)
+    return modelo_trustmark().encode(img.convert("RGB"), texto)
 
 
 def medir_dwt(img):
@@ -217,10 +285,12 @@ def medir_dwt(img):
         leitura = marca_dwt(img)
         if not isinstance(leitura["marca_presente"], bool):
             raise ValueError("Leitura DWT inválida")
+        invertida = leitura.get("invertida", False)
         return {
             **registro,
             "bits_ok_pct": leitura["bits_ok_pct"],
-            "estado": "detectado" if leitura["marca_presente"] else "nao_detectado",
+            "invertida": invertida,
+            "estado": "detectado" if leitura["marca_presente"] or invertida else "nao_detectado",
         }
     except ImportError:
         return {**registro, "estado": "nao_executado", "motivo": "dependencia_indisponivel"}

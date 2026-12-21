@@ -6,11 +6,11 @@ O padrão aplica ruído leve com semente 0 e remove os metadados no fim. A etapa
 
 O programa aceita entradas estáticas JPEG, PNG, WebP, HEIC, HEIF, TIFF, BMP e GIF. Para documentos com várias páginas ou animações, exporte cada quadro separadamente. A CLI aceita até 24 milhões de pixels e lado máximo de 16.384. O processamento visual precisa de dados de oito bits. O modo de metadados também aceita cinza de 16 bits sem perfil ou transparência. O redimensionamento interno da difusão precisa deixar pelo menos oito pixels em cada lado. O canal alfa é preservado. O SSIM considera alfa quando presente e o LPIPS mede RGB.
 
-A entrada e a saída não podem se sobrepor. A gravação exige um sistema de arquivos com suporte a links físicos. O percurso conserva subpastas e extensões de origem, por exemplo, `a/foto.jpg.png` e `b/foto.png`. O programa recusa colisões antes de iniciar o lote. Use `--novo-lote` para processar de novo sem trocar o diretório principal.
+A entrada e a saída não podem se sobrepor. A gravação exige um sistema de arquivos com suporte a links físicos. O percurso conserva subpastas e extensões de origem, por exemplo, `a/foto.jpg.png` e `b/foto.png`. O programa recusa colisões antes de iniciar o lote. Use `--novo-lote` para processar de novo sem trocar o diretório principal. A CLI recusa um link simbólico como destino e exige a criação exclusiva da nova subpasta.
 
 ## Limites do modo completo
 
-A versão 0.3.10 exige SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os limites são estritos. O campo `guia_vae` registra se o modo cego também usou a reconstrução determinística do autoencoder do SD-Turbo. Os demais modelos cadastrados usam a composição anterior. Em `etapas`, o elemento `cego` registra o `perfil` de composição, o índice da proposta selecionada e as medições em `tentativas`.
+A versão 0.3.11 exige SSIM acima de 0,85 e LPIPS abaixo de 0,10. Os limites são estritos. O campo `guia_vae` registra se o modo cego também usou a reconstrução determinística do autoencoder do SD-Turbo. Os demais modelos cadastrados usam a composição anterior. Em `etapas`, o elemento `cego` registra o `perfil` de composição, o índice da proposta selecionada e as medições em `tentativas`.
 
 Nos perfis com guia, `contraste_luma` registra o desvio padrão da luminância e `textura_luma` mede a variação entre vizinhos. O primeiro perfil reduz `ganho_detalhe` de 0,72 até 0,68 conforme o contraste vai de 56 a 72 níveis. O campo `ganho_tons` indica a intensidade aplicada aos tons. Abaixo de seis níveis de textura, a primeira tentativa redistribui parte de `ganho_cor_fina` para `ganho_cor`. A transição é cúbica entre quatro e seis níveis. Se a proposta falhar nos limites de qualidade, o programa tenta o mesmo perfil sem a redistribuição e depois os demais perfis.
 
@@ -25,6 +25,8 @@ O perfil de 22 níveis considera três situações.
 - Quando o LPIPS passa de 0,080, o plugin também considera uma redução que cresce até 1,2% em 0,090. Prevalece a maior entre essa redução e a já calculada para a cena.
 
 As duas últimas medidas ganham peso conforme o SSIM aumenta de 0,855 a 0,860. A atenuação global permanece limitada a 1,8%. O programa tenta refinar a proposta no máximo uma vez, sem repetir a difusão.
+
+A partir de seis níveis de textura, o plugin também pode reduzir a correção em até 1,2%. O peso cresce até sete níveis. Nos perfis de 14 e 18 níveis, essa reserva ajuda quando o SSIM se aproxima do piso em cenas de textura moderada. No de 22 níveis, ela atende cenas com contraste abaixo de 36 e LPIPS acima de 0,05. Vale a maior redução aplicável, sem somar as margens.
 
 Durante esse refinamento, o perfil de 22 níveis também pode preservar mais luminosidade da entrada. O campo `atenuacao_luma` registra a fração retirada da correção de detalhe e tons antes de aplicar a atenuação global. A redução chega a 15% quando o contraste é 64, a textura é de pelo menos 16 níveis e o SSIM é de até 0,89. Ela cai a zero nos extremos de contraste de 56 e 72, em texturas de até 12 níveis ou com SSIM de pelo menos 0,90. A parte cromática recebe apenas a atenuação global.
 
@@ -48,13 +50,17 @@ O campo `peso` é nulo na composição multiescala e só se aplica à interpola�
 
 A chave `remocao_confirmada` no modo completo é nula. A validação de uma mensagem específica exige uma prova separada. Os leitores operacionais são TrustMark Q e DWT-DCT-SVD com o texto conhecido de desenvolvimento. A leitura DWT aparece como não aplicável abaixo de 65.536 pixels ou com lado menor que oito. Consulte sempre `qualidade.atingiu_meta`, inclusive quando o estado já sinalizar outra pendência.
 
+Na GPU, `trustmark_final.leituras` registra a leitura principal e uma segunda leitura na CPU. Qualquer positivo sinaliza o PNG. No processamento restrito à CPU há uma única leitura operacional. A prova pareada repete a avaliação nos dois dispositivos. Uma leitura inválida impede a aprovação. O DWT também sinaliza uma mensagem invertida quando a correspondência é de até 15%.
+
+O verificador de PNG confere as dimensões, a sequência dos blocos, os CRCs e o fluxo zlib completo, incluindo o tamanho esperado dos dados de imagem. O contrato de saída exige PNG estático sem entrelaçamento. O indicador `arquivo_final.limpo` se refere à estrutura do arquivo.
+
 A CLI retorna 0 para lote concluído, inclusive os processados sem confirmação, 1 para erros por arquivo, 2 para entrada, destino, lote vazio ou falha de relatório e 3 para pendências de verificação ou qualidade. O resumo discrimina as saídas sem confirmação.
 
 ## API e modelos
 
 O campo `modelo` do formulário e a opção `--modelo` aceitam somente modelos cadastrados. A variável de ambiente `SEMRASTRO_MODELOS` recebe um objeto JSON que mapeia nomes no formato `organização/modelo` para revisões Git de 40 caracteres hexadecimais. O padrão SD-Turbo tem revisão fixa. A compatibilidade de outros modelos com img2img, pesos Safetensors e VAE precisa ser validada pelo administrador. O servidor não aceita caminhos arbitrários de clientes.
 
-A API devolve `relatorio` e `imagem_png_base64`. Respostas 4xx sinalizam erros de entrada, autenticação, limites ou fila cheia. Uma leitura inconclusiva gera 503 sem imagem. O envio é local por padrão. Para acesso compartilhado, defina `SEMRASTRO_TOKEN`, use o esquema Bearer no cabeçalho de autorização e proteja a conexão no proxy de entrada. Não grave credenciais no repositório.
+A API devolve `relatorio` e `imagem_png_base64`. Respostas 4xx sinalizam erros de entrada, autenticação, limites ou fila cheia. Uma leitura inconclusiva ou um erro interno de carregamento do modelo gera 503 sem imagem. Use o tipo `multipart/form-data` com o delimitador definido pelo cliente. O envio é local por padrão. Para acesso compartilhado, defina `SEMRASTRO_TOKEN`, use o esquema Bearer no cabeçalho de autorização e proteja a conexão no proxy de entrada. Não grave credenciais no repositório.
 
 Use um processo por GPU. Cada processo recebe até três trabalhos, executa um por vez e aplica cota de 30 uploads autenticados por minuto. São aceitos 12 MiB de arquivo com até 64 KiB de envelope, oito milhões de pixels e um quadro. O envio tem prazo de 15 segundos e a espera pela tarefa de 90 segundos. Após expirar, uma rotina nativa em curso ainda pode terminar e mantém sua vaga até lá.
 

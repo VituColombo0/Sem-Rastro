@@ -1,8 +1,9 @@
-"""Regeneração por difusão (img2img em força baixa). Precisa do extra [difusao] e de GPU."""
+"""Regeneração por difusão (img2img em força baixa) com o extra [difusao] em CPU ou CUDA."""
 
 import json
 import os
 import re
+from threading import Lock
 from typing import ClassVar
 
 from PIL import Image
@@ -10,6 +11,7 @@ from PIL import Image
 from . import Plugin, Resultado, registrar
 
 _PIPE = {}
+_LOCK = Lock()
 MODELO_BASE = "stabilityai/sd-turbo"
 REVISAO_BASE = "b261bac6fd2cf515557d5d0707481eafa0485ec2"
 
@@ -60,9 +62,10 @@ class Regeneracao(Plugin):
 
     def __init__(self, **params):
         super().__init__(**params)
-        if self.params["modelo"] not in modelos():
+        catalogo = modelos()
+        if self.params["modelo"] not in catalogo:
             raise ValueError("Modelo não cadastrado")
-        self.revisao = modelos()[self.params["modelo"]]
+        self.revisao = catalogo[self.params["modelo"]]
 
     parametros: ClassVar[dict] = {
         "modelo": "stabilityai/sd-turbo",
@@ -73,6 +76,12 @@ class Regeneracao(Plugin):
     }
 
     def aplicar(self, img):
+        # O escalonador do Diffusers mantém estado entre os passos de uma
+        # chamada. A biblioteca também pode ser usada fora da fila da API.
+        with _LOCK:
+            return self._aplicar(img)
+
+    def _aplicar(self, img):
         w, h = img.size
         f = min(1.0, self.params["max_lado"] / max(w, h))
         tamanho = (int(w * f) // 8 * 8, int(h * f) // 8 * 8)
@@ -87,10 +96,11 @@ class Regeneracao(Plugin):
             _PIPE.clear()
             dev = "cuda" if torch.cuda.is_available() else "cpu"
             dt = torch.float16 if dev == "cuda" else torch.float32
-            _PIPE[chave] = AutoPipelineForImage2Image.from_pretrained(
+            modelo = AutoPipelineForImage2Image.from_pretrained(
                 p["modelo"], revision=self.revisao, dtype=dt, use_safetensors=True
             ).to(dev)
-            _PIPE[chave].vae.enable_tiling()  # imagens grandes sem estourar a memória
+            modelo.vae.enable_tiling()
+            _PIPE[chave] = modelo
         pipe = _PIPE[chave]
         x = img.convert("RGB").resize(tamanho, Image.Resampling.LANCZOS)
         g = torch.Generator(pipe.device).manual_seed(p["semente"])

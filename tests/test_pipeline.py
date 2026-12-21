@@ -1,3 +1,6 @@
+from importlib.util import find_spec
+
+import pytest
 from PIL import Image, PngImagePlugin
 
 from semrastro.pipeline import processar
@@ -28,6 +31,10 @@ def test_ruido_mantem_qualidade():
     assert rel["qualidade"]["ssim"] > 0.8
 
 
+@pytest.mark.skipif(
+    find_spec("imwatermark") is None,
+    reason="Integração DWT requer o extra completo ou bateria",
+)
 def test_detector_marca_dwt():
     import numpy as np
 

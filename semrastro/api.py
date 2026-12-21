@@ -20,7 +20,7 @@ from .pipeline import ALIAS, COMPLETO, PADRAO, executar, parametros_modelo, plan
 from .plugins import carregar_todos
 from .plugins.regeneracao import modelos
 
-app = FastAPI(title="Sem-Rastro", version="0.3.10")
+app = FastAPI(title="Sem-Rastro", version="0.3.11")
 MAX_ARQUIVO = 12 * 1024**2
 MAX_CORPO = MAX_ARQUIVO + 64 * 1024
 MAX_PIXELS = 8_000_000
@@ -78,7 +78,8 @@ async def _entrada(request):
         raise HTTPException(400, "Tamanho inválido") from exc
     if tamanho < 0 or tamanho > MAX_CORPO:
         raise HTTPException(413, "Corpo acima do limite")
-    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+    tipo = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if tipo != "multipart/form-data":
         raise HTTPException(415, "Use multipart/form-data")
     # A contagem inclui corpos sem Content-Length. Nenhum multipart é analisado antes do limite.
     corpo = bytearray()
@@ -123,15 +124,16 @@ def _processar(dados, etapas, params):
         with Image.open(io.BytesIO(dados), formats=FORMATOS) as img:
             validar(img, MAX_PIXELS)
             img.load()
-            resultado = executar(img, etapas, params)
+            try:
+                resultado = executar(img, etapas, params)
+            except (ImportError, RuntimeError, OSError) as exc:
+                raise HTTPException(503, "Falha no processamento ou na verificação") from exc
     except (LimiteImagem, Image.DecompressionBombError) as exc:
         raise HTTPException(413, "Resolução acima do limite") from exc
     except UnidentifiedImageError as exc:
         raise HTTPException(415, "Formato inválido ou não suportado") from exc
     except (ValueError, SyntaxError, OSError, EOFError) as exc:
         raise HTTPException(422, "Imagem inválida ou incompatível com as etapas") from exc
-    except (ImportError, RuntimeError) as exc:
-        raise HTTPException(503, "Falha no processamento ou na verificação") from exc
     rel = resultado.relatorio
     if rel["estado"] == "inconclusivo":
         return JSONResponse(status_code=503, content={"relatorio": rel})

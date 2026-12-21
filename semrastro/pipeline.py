@@ -7,7 +7,7 @@ from PIL import Image
 
 from . import detectores
 from .imagens import normalizar, validar
-from .percepcao import REDE, atende_metas, lpips
+from .percepcao import META_SSIM, REDE, atende_metas, lpips
 from .plugins import carregar_todos
 
 PADRAO = ("ruido_camera", "metadados")
@@ -39,6 +39,8 @@ def planejar(etapas=None, params=None):
     nomes = PADRAO if etapas is None else etapas
     if isinstance(nomes, str):
         nomes = nomes.split(",")
+    if not isinstance(nomes, (tuple, list)):
+        raise ValueError("Use uma lista ordenada de etapas")
     reg = carregar_todos()
     if not nomes or len(nomes) > len(reg):
         raise ValueError("Quantidade inválida de etapas")
@@ -54,7 +56,10 @@ def planejar(etapas=None, params=None):
     if "cego" in ordem and "regeneracao" in ordem:
         raise ValueError("Escolha cego ou regeneracao")
     ordem = [x for x in ordem if x != "metadados"] + ["metadados"]
-    params = params or {}
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        raise ValueError("Os parâmetros devem formar um dicionário de plugins")
     if set(params) - reg.keys() - ALIAS.keys():
         raise ValueError("Parâmetros destinados a plugin desconhecido")
     normalizados = {ALIAS.get(n, n): valor for n, valor in params.items()}
@@ -62,10 +67,10 @@ def planejar(etapas=None, params=None):
         raise ValueError("Parâmetros repetidos para um mesmo plugin")
     params = normalizados
     for n, opcoes in params.items():
-        if not isinstance(opcoes, dict):
+        if not isinstance(opcoes, dict) or not all(isinstance(k, str) for k in opcoes):
             raise ValueError("Opções de plugin devem formar um dicionário")
-        if n not in ordem and n not in ALIAS:
-            reg[n](**opcoes)
+        if n not in ordem:
+            raise ValueError(f"Parâmetros para uma etapa fora do plano: {n}")
     return [reg[n](**params.get(n, {})) for n in ordem]
 
 
@@ -109,8 +114,8 @@ def executar(img: Image.Image, etapas=None, params=None) -> Saida:
     if not rel["arquivo_final"]["limpo"]:
         raise FalhaVerificacao("A estrutura da saída PNG não foi aprovada")
     q = rel["qualidade"]
-    q["meta_ssim"] = 0.85
-    q["atingiu_meta"] = None if q["ssim"] is None else q["ssim"] >= 0.85
+    q["meta_ssim"] = META_SSIM
+    q["atingiu_meta"] = None if q["ssim"] is None else q["ssim"] > META_SSIM
     rel["estado"] = "qualidade_abaixo_meta" if q["atingiu_meta"] is False else "ok"
     rel["trustmark_final"] = {"estado": "nao_executado", "motivo": "nao_solicitado"}
     rel["dwt_final"] = {"estado": "nao_executado", "motivo": "nao_solicitado"}
