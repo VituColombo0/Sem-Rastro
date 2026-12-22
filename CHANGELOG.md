@@ -3,33 +3,49 @@
 Todas as mudanças relevantes do Sem-Rastro ficam registradas aqui.
 
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto
-usa [Versionamento Semântico](https://semver.org/lang/pt-BR/). Itens marcados com
-"(a confirmar)" foram desenvolvidos em paralelo nesta rodada e não foram verificados por
-quem escreveu esta seção; confira antes de publicar a versão.
+usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [0.5.0] - 2026-12-22
 
 ### Adicionado
 
-- Integração contínua no GitHub Actions (`.github/workflows/testes.yml`): ruff (lint e
-  formatação) e a suíte inteira do pytest a cada push e pull request para `main`, em CPU,
-  sem rede para modelos (`HF_HUB_OFFLINE=1`) e com dependências travadas pelo `uv.lock`.
-  O torch entra na variante CPU (~220 MB em vez de ~3 GB das rodas CUDA). Os passos do
-  workflow foram reproduzidos localmente em ambiente limpo (305 testes passando); a
-  execução no próprio GitHub ainda não foi vista.
-- Dependabot mensal para as versões das actions usadas na CI.
-- Marcadores de teste `gpu` e `modelo` (em `tests/conftest.py`), pulados automaticamente
-  quando não há GPU CUDA ou quando os modelos estão indisponíveis (`HF_HUB_OFFLINE=1` ou
-  `SEMRASTRO_SEM_MODELOS=1`). Nenhum teste atual depende deles.
+- App web (`semrastro-app`): arrastar e soltar ou colar várias imagens, fila com progresso,
+  comparador antes/depois com divisória (mouse e teclado), cartões de C2PA, metadados,
+  SSIM, LPIPS e marcas na saída, relatório JSON e download em ZIP. Funciona em telas de
+  celular.
+- Relatório de proveniência do original: assinante, gerador e tipo de fonte IPTC declarados
+  no C2PA (por exemplo `OpenAI OpCo, LLC` / `trainedAlgorithmicMedia` e `Google LLC` /
+  `algorithmicallyEnhanced`), também na CLI e na API (`GET /saude`, `c2pa_entrada`).
+- `semrastro-meta`: limpeza de metadados e C2PA de vídeo e áudio (remux com ffmpeg, sem
+  recodificar), PDF e documentos do Office.
+- Formas de usar sem montar ambiente: scripts `iniciar.sh`, `iniciar.ps1` e `iniciar.bat`
+  (com `--leve`), `Dockerfile` e `docker-compose.yml` (perfil `gpu`) e notebook do Google
+  Colab com token gerado por sessão.
+- Integração contínua no GitHub Actions: ruff e a suíte do pytest em CPU, sem baixar
+  modelos, com ffmpeg instalado no runner. Dependabot mensal para as actions.
+- Marcadores de teste `gpu` e `modelo`.
 - Página de demonstração e medição com detectores de estilo de IA.
-- Relatório de proveniência: assinante, gerador e tipo de fonte declarados no C2PA
-  original, antes da limpeza (a confirmar).
-- App web com processamento em lote, arrastar e soltar, comparador antes/depois e
-  download em ZIP (a confirmar).
-- Comando `semrastro-app`, scripts de inicialização, imagem Docker e notebook do Google
-  Colab para usar sem instalar nada localmente (a confirmar).
-- Limpeza de metadados de vídeo, áudio e documentos, com o comando `semrastro-meta`
-  (a confirmar).
+
+### Segurança
+
+- A leitura de C2PA nunca busca manifesto remoto nem consulta OCSP, em nenhum caminho
+  (API, CLI e `semrastro-meta`), sem volta para a leitura padrão.
+- Sem token, a API só aceita hosts locais e recusa `POST` vindo de outro site (CSRF e DNS
+  rebinding). Página com Content-Security-Policy e cabeçalhos `nosniff`,
+  `no-referrer` e `same-origin`.
+- Nomes usados no ZIP gerado pela página são saneados (sem barras, `:` ou controles).
+- `semrastro-meta` limita partes XML do Office a 32 MiB e escapa caracteres de controle
+  no terminal.
+- Scripts de início baixam o instalador do uv em versão fixa e só por HTTPS.
+
+### Verificado
+
+- 450 testes passando; instalação do zero com `iniciar.sh --leve`, imagem Docker com token
+  e notebook executado fora do Colab.
+- Ponta a ponta na GPU com 10 imagens reais do ChatGPT e do Gemini: C2PA removido em 9 de
+  9, nenhum metadado nem marca TrustMark/DWT lida na saída, SSIM 0,88 a 0,99 e LPIPS 0,004
+  a 0,089 no modo completo.
+- Não testados: Windows e macOS, o Colab real, Docker com GPU.
 
 ## [0.4.0] - 2026-12-22
 

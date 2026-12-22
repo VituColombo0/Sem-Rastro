@@ -1,189 +1,249 @@
 # Sem-Rastro
 
-> Processa imagens e mede, em ensaios controlados, quanto da aparência original e das marcas de teste permanece depois da transformação.
+> Remove metadados, manifestos C2PA e marcas d'água invisíveis de imagens geradas por IA, com um app web de arrastar e soltar e um relatório do que foi encontrado e removido.
 
-![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
+![Status](https://img.shields.io/badge/status-prot%C3%B3tipo-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![Testes](https://github.com/VituColombo0/Sem-Rastro/actions/workflows/testes.yml/badge.svg) ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
+
+![Tela do app: fila de imagens, comparador antes/depois e cartões de C2PA, metadados e qualidade](docs/img/app.png)
 
 > [!NOTE]
-> Protótipo do hackathon entre universidades. A versão 0.4.0 acrescenta uma dessincronização geométrica imperceptível antes do modo cego e foi testada com seis famílias de marcas, duas delas nunca usadas na calibração. Os leitores de marcas avaliam o PNG depois de definir seus pixels. Os resultados valem para as amostras, os leitores e as mensagens avaliados.
+> Protótipo desenvolvido para um hackathon entre universidades. Os resultados abaixo valem para as amostras, os leitores e as marcas avaliados. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
 
 > [!CAUTION]
-> Use apenas imagens que você tem autorização para modificar. Guarde os originais e as informações de proveniência. Um resultado negativo não certifica autoria, anonimato ou ausência de outras marcas.
+> Use apenas arquivos que você tem autorização para modificar. Guarde os originais e o relatório de proveniência.
 
 **Sumário** · [Sobre](#sobre) · [Funcionalidades](#funcionalidades) · [Arquitetura](#arquitetura) · [Requisitos](#requisitos) · [Instalação](#instalação) · [Uso](#uso) · [Configuração](#configuração) · [Testes](#testes) · [Estrutura](#estrutura-do-projeto) · [Solução de problemas](#solução-de-problemas) · [Equipe](#equipe) · [Licença](#licença)
 
 ## Sobre
 
-Metadados do arquivo e sinais embutidos nos pixels exigem verificações diferentes. O Sem-Rastro gera um PNG e um relatório para cada imagem, pela linha de comando ou por uma API local. O modo completo regenera a imagem antes de consultar os leitores de marcas. As verificações de qualidade orientam a composição da saída.
+Imagens de geradores como ChatGPT e Gemini saem com rastros de origem em três camadas: metadados (EXIF, XMP, IPTC), um manifesto C2PA assinado ("Content Credentials") e, em alguns casos, uma marca d'água invisível nos pixels. O Sem-Rastro lê o que existe no arquivo original, regrava a imagem sem esses rastros e confere o resultado com leitores abertos. Roda no navegador (app local, Docker ou Google Colab), pela linha de comando ou por uma API.
 
 ## Funcionalidades
 
-- Corrige a orientação EXIF e converte perfis de cor compatíveis para sRGB.
-- Processa lotes com subpastas sem substituir arquivos existentes.
-- No modo completo, aplica uma microrrotação (0,5° a 0,8°) com zoom de 2 a 3% antes da regeneração. Isso desalinha marcas lidas por correlação.
-- Aplica ruído leve por padrão e oferece limpeza exclusiva de metadados.
-- Mede SSIM, PSNR e, no modo completo, LPIPS com AlexNet.
-- Confere a estrutura do PNG, os metadados e a presença de manifesto C2PA.
-- Executa provas pareadas com mensagens DWT novas, RivaGAN, Stable Signature, TrustMark Q e duas famílias fora da calibração (DWT-DCT e espalhamento espectral).
+- Envia várias imagens de uma vez pelo navegador (arrastar e soltar), compara antes e depois com uma divisória e baixa tudo num ZIP.
+- Identifica quem assinou o C2PA original (por exemplo, `OpenAI OpCo, LLC` ou `Google LLC`), o gerador declarado e o tipo de fonte IPTC (`trainedAlgorithmicMedia`).
+- Remove EXIF, XMP, IPTC, textos PNG (como os parâmetros do Stable Diffusion) e o manifesto C2PA, e confere o PNG final bloco a bloco.
+- Remove marcas d'água invisíveis no modo completo: microdessincronização geométrica seguida de regeneração por difusão (SD-Turbo) com controle de qualidade (SSIM e LPIPS).
+- Limpa metadados e C2PA de vídeo, áudio, PDF e documentos do Office com `semrastro-meta`.
+- Corrige a orientação EXIF, converte perfis de cor para sRGB e processa pastas inteiras sem sobrescrever arquivos.
 
-### Resultado da versão 0.4.0
+### Resultados
 
-São 20 fontes novas (10 imagens de IA e 10 fotos), e cada uma recebeu cada marca separadamente. A tabela completa está em [docs/avaliacao.md](docs/avaliacao.md#versão-040-dessincronização-geométrica).
+**Imagens reais do ChatGPT e do Gemini** (10 arquivos baixados pelo botão de download dos dois serviços, processados pelo app no modo completo, de 2 a 6 s por imagem numa RTX 5070):
 
-| Marca | Válidas | Marca removida | Aprovadas no critério completo | Reprovadas só por alarme falso do leitor |
-|---|---:|---:|---:|---:|
-| DWT nova | 20 | 20 | 19 | 1 |
-| RivaGAN | 20 | 20 | 19 | 1 |
-| Stable Signature | 20 | 20 | 20 | 0 |
-| TrustMark Q | 20 | 20 | 20 | 0 |
-| DWT-DCT (fora da calibração) | 6 | 6 | 6 | 0 |
-| Espalhamento espectral (fora da calibração) | 20 | 20 | 18 | 2 |
+| Rastro | Antes | Depois |
+|---|---:|---:|
+| Manifesto C2PA (5 da OpenAI, 4 do Google) | 9 de 10 | **0 de 10** |
+| EXIF e outros metadados | 4 de 10 | **0 de 10** |
+| Marcas d'água TrustMark e DWT lidas na saída | | **0 de 10** |
+| Qualidade no modo completo | | SSIM 0,88 a 0,99 · LPIPS 0,004 a 0,089 |
 
-Sem a etapa geométrica, a versão 0.3.12 removeu a marca espectral em **0 de 20** casos.
+**Marcas d'água invisíveis** (prova independente: 20 fontes novas, cada uma com uma marca):
+
+| Marca | Válidas | Marca removida |
+|---|---:|---:|
+| DWT nova | 20 | 20 |
+| RivaGAN | 20 | 20 |
+| Stable Signature | 20 | 20 |
+| TrustMark Q (Adobe) | 20 | 20 |
+| DWT-DCT (fora da calibração) | 6 | 6 |
+| Espalhamento espectral | 20 | 20 |
+
+Detalhes, critérios e casos reprovados por alarme falso do leitor: [docs/avaliacao.md](docs/avaliacao.md).
 
 > [!WARNING]
-> **Detectores de estilo de IA não são enganados.** Com as mesmas 20 fontes, o detector aberto `haywoodsloan/ai-image-detector-deploy` marcou como IA 8 de 10 imagens de IA antes e 10 de 10 depois. Nas fotos reais, foi de 0 de 10 para 4 de 10. `Organika/sdxl-detector` foi de 8 para 7 de 10. Ruído de câmera e recompressão JPEG depois da limpeza não mudaram esse quadro. O Sem-Rastro remove proveniência explícita (metadados, C2PA) e marcas d'água, mas não a aparência estatística de imagem gerada.
+> **Limites conhecidos.** Detectores de "estilo de IA" (classificadores como Hive ou os abertos `haywoodsloan/ai-image-detector-deploy` e `Organika/sdxl-detector`) continuam reconhecendo as imagens como geradas, e a regeneração pode até aumentar essa pontuação. Marcas fechadas, como o SynthID do Google, não têm leitor público, então a remoção delas não pôde ser medida aqui. Em vídeo e áudio, o Sem-Rastro remove só metadados e C2PA, não marcas d'água.
 
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    A[CLI ou API] --> B[Validar e orientar]
-    B --> G0[Dessincronizar geometria]
-    G0 --> C[Transformar pixels]
-    C --> D[Remover metadados]
-    D --> E[Codificar e validar PNG]
-    E --> F[Medir qualidade e sinais]
-    F --> G[PNG e relatório]
+    U[App web, CLI ou API] --> P[Ler proveniência do original]
+    P --> V[Validar e orientar]
+    V --> G[Dessincronizar geometria]
+    G --> R[Regenerar com controle de qualidade]
+    R --> M[Remover metadados e C2PA]
+    M --> C[Conferir PNG, metadados e marcas]
+    C --> S[PNG limpo e relatório]
 ```
 
-No modo completo, a primeira etapa gira e amplia a imagem de leve, com valores sorteados a partir do conteúdo e não gravados no relatório. SSIM e LPIPS passam a comparar a saída com a referência já alinhada a essa geometria. Com SD-Turbo, o plugin cego combina uma regeneração por difusão e uma reconstrução determinística pelo autoencoder do modelo. Ajusta cor e luminosidade separadamente. Seleciona a primeira proposta com mudança de pixels, SSIM acima de 0,85 e LPIPS abaixo de 0,10. Pode atenuar a composição e depois ajustar a diferença entre a proposta e a entrada, sem repetir a difusão. Cada ajuste precisa elevar o SSIM e reduzir o LPIPS. Os leitores recebem o PNG já definido. O avaliador de prova roda fora dos plugins e guarda as chaves de teste. A [descrição do protocolo](docs/avaliacao.md) detalha as métricas e o critério de aprovação.
+Cada etapa é um plugin em `semrastro/plugins/`. O modo rápido (`metadados`) executa só a limpeza de metadados e C2PA, sem mexer nos pixels. O modo completo (`dessincronizar,cego,metadados`) acrescenta a dessincronização (rotação de 0,5° a 0,8° e zoom de 2 a 3%, sorteados a partir do conteúdo) e a regeneração cega, que aceita a primeira proposta com SSIM acima de 0,85 e LPIPS abaixo de 0,10. A leitura de C2PA nunca busca manifesto remoto nem consulta OCSP na rede, para não revelar a terceiros quem está limpando o arquivo. O protocolo de avaliação está em [docs/avaliacao.md](docs/avaliacao.md) e os limites da API em [docs/operacao.md](docs/operacao.md).
 
 ## Requisitos
 
-- Python 3.10 ou superior e [uv](https://docs.astral.sh/uv/). A validação completa usou Linux, Python 3.12 e uma RTX 5070.
-- Para a difusão, prefira GPU com CUDA. O primeiro uso baixa pesos de modelos. A geração de amostras com `--gerar` exige CUDA.
-- Para reproduzir a prova, prepare os pesos do leitor em um ambiente separado. Consulte [como reproduzir](docs/avaliacao.md#reprodução).
+- Linux, macOS ou Windows com Python 3.10 ou superior. Os scripts de inicialização instalam o [uv](https://docs.astral.sh/uv/) sozinhos, sem sudo.
+- Modo rápido (metadados e C2PA): qualquer computador.
+- Modo completo (marcas d'água): GPU NVIDIA recomendada. Na CPU funciona, mas leva minutos por imagem. O primeiro uso baixa cerca de 5 GB entre PyTorch e o modelo SD-Turbo.
+- `semrastro-meta` para vídeo e áudio: `ffmpeg` e `ffprobe` instalados no sistema.
+- Sem nada instalado: uma conta Google para usar o notebook do Colab com GPU T4 gratuita.
 
 ## Instalação
 
-1. Abra a raiz de uma cópia desta versão do projeto. Instale o núcleo com as versões do arquivo `uv.lock`.
+Escolha uma das formas abaixo. Todas abrem o mesmo app no navegador.
+
+### Sem instalar nada (Google Colab)
+
+[![Abrir no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/VituColombo0/Sem-Rastro/blob/main/notebooks/Sem_Rastro_Colab.ipynb)
+
+1. Abra o notebook pelo botão acima e troque o ambiente de execução para **GPU T4**.
+2. Rode as células em ordem. A célula do app abre a página dentro do Colab e num link para outra aba, já com um token aleatório só daquela sessão; outra célula recebe várias imagens e devolve um ZIP.
+3. No fim, rode a célula **Encerrar** e desconecte o ambiente para liberar a GPU.
+
+### Linux e macOS
+
+1. Baixe o projeto e entre na pasta.
 
    ```bash
-   uv sync --locked --inexact
+   git clone https://github.com/VituColombo0/Sem-Rastro && cd Sem-Rastro
    ```
 
-2. Para habilitar o modo completo, a API, os testes e as baterias, instale os extras.
+2. Rode o script. Na primeira vez ele cria o ambiente em `.venv/` a partir do `uv.lock`; nas seguintes só abre o app.
 
    ```bash
-   uv sync --locked --all-extras --inexact
+   sh scripts/iniciar.sh
    ```
 
-O núcleo dispensa Torch, OpenCV e FastAPI. Os extras também podem ser instalados separadamente. Use `api` para o serviço, `difusao` para regeneração direta, `completo` para a medição perceptual, `bateria` para a prova e `dev` para os testes leves. Evite instalar duas distribuições do OpenCV no mesmo ambiente.
+   Para a versão leve (só metadados e C2PA, sem PyTorch, download bem menor):
+
+   ```bash
+   sh scripts/iniciar.sh --leve
+   ```
+
+### Windows
+
+1. Baixe o ZIP do repositório (**Code → Download ZIP**) e extraia.
+2. Dê dois cliques em `scripts\iniciar.bat`. Com placa NVIDIA, o script instala o PyTorch com CUDA. Para a versão leve, rode no terminal:
+
+   ```bat
+   scripts\iniciar.bat --leve
+   ```
+
+### Docker
+
+```bash
+docker compose up --build
+```
+
+O app fica em `http://127.0.0.1:8000`. No contêiner o token é obrigatório: defina `SEMRASTRO_TOKEN` ou copie o token mostrado no log e cole no campo **Token** da página. Com GPU NVIDIA e o NVIDIA Container Toolkit:
+
+```bash
+docker compose --profile gpu up --build semrastro-gpu
+```
+
+A versão com GPU fica em `http://127.0.0.1:8001`. As duas portas só aceitam conexões do próprio computador.
+
+### Para desenvolvimento
+
+```bash
+uv sync --locked --all-extras
+```
 
 ## Uso
 
-Substitua o arquivo de exemplo por uma imagem ou pasta local. A entrada e a saída devem ser separadas. Sem `--novo-lote`, o destino precisa ser novo ou vazio. Com essa opção, cada chamada cria uma subpasta exclusiva no destino. Use diretórios reais, sem links simbólicos.
+### App no navegador
 
 ```bash
-.venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --novo-lote
+.venv/bin/semrastro-app
 ```
 
-Para remover somente metadados e manter os pixels da referência orientada, use a etapa explícita. Essa é a opção compatível com cinza de 16 bits sem perfil ou transparência.
+O comando escolhe uma porta livre, mostra `Sem-Rastro pronto em http://127.0.0.1:8000/` e abre o navegador. Arraste as imagens, escolha **Completo** (metadados, C2PA e marcas d'água) ou **Rápido** (só metadados e C2PA) e baixe os PNGs limpos ou o ZIP. Cada arquivo mostra o C2PA original, o que sobrou na saída, SSIM, LPIPS e o relatório JSON completo.
+
+### Linha de comando: imagens
 
 ```bash
-.venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --etapas metadados --novo-lote
+.venv/bin/semrastro minhas-imagens/ saida/ --completo
 ```
-
-Para regenerar e medir a distância perceptual, use o modo completo.
-
-```bash
-.venv/bin/semrastro dados/geradas/gerada_00.png dados/saida --completo --novo-lote --modelo stabilityai/sd-turbo
-```
-
-Exemplo abreviado da 0.3.12 na GPU (na 0.4.0 a lista de etapas começa por `dessincronizar`).
 
 ```text
-gerada_00.png -> gerada_00.png | SSIM 0.9649 | LPIPS 0.0189 | processado_sem_confirmacao
+foto.png -> foto.png | SSIM 0.9716 | LPIPS 0.0052 | processado_sem_confirmacao
+  C2PA original: OpenAI OpCo, LLC (trainedAlgorithmicMedia) -> removido
 ```
 
-O arquivo `relatorio.json` registra cada item. Confira também `resumo.json`. O estado `processado_sem_confirmacao` indica que os leitores disponíveis não sinalizaram a saída. A imagem pode conter marcas fora do alcance desses leitores.
+Sem `--completo`, roda ruído leve e limpeza de metadados. Para só metadados e C2PA, sem alterar os pixels, use `--etapas metadados`. A pasta de saída precisa ser nova ou vazia; `--novo-lote` cria uma subpasta a cada execução. Cada lote grava `relatorio.json` e `resumo.json`.
 
-Para subir a API local em uma porta livre, rode o comando e consulte a porta indicada no terminal.
+O estado `processado_sem_confirmacao` significa que nenhum leitor disponível encontrou marca na saída. Marcas fora do alcance desses leitores podem continuar lá.
+
+### Linha de comando: vídeo, áudio e documentos
 
 ```bash
-.venv/bin/uvicorn semrastro.api:app --host 127.0.0.1 --port 0 --workers 1
+.venv/bin/semrastro-meta arquivos/ saida/
 ```
 
-Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são `arquivo`, `etapas` e `modelo`. Só o arquivo é obrigatório. O modo completo corresponde a `etapas=cego`. Veja os [limites, estados e formatos](docs/operacao.md).
+Aceita MP4, MOV, M4A, WebM, MKV, AVI, MP3, WAV, OGG, FLAC, PDF, DOCX, XLSX e PPTX. Remuxa a mídia sem recodificar (use `--recodificar` se algum rastro sobrar) e relê cada arquivo para listar o que restou. Termina com código 0 quando tudo saiu limpo, 1 quando sobrou algum rastro e 2 em erro de uso. Cabeçalhos genéricos do codificador, como o `Lavf` que o próprio ffmpeg grava em MP3, podem permanecer: identificam a ferramenta de remux, não o gerador.
 
-### Página de demonstração
-
-Suba a API e abra `http://127.0.0.1:8000/` no navegador. A página envia a imagem, mostra o original e a versão limpa lado a lado, resume metadados, C2PA, SSIM, LPIPS e leitores de marca, e oferece o PNG para baixar.
+### API
 
 ```bash
 .venv/bin/uvicorn semrastro.api:app --host 127.0.0.1 --port 8000
 ```
 
+| Rota | Função |
+|---|---|
+| `GET /` | App web |
+| `GET /saude` | Versão, GPU disponível, modos e limites |
+| `GET /plugins` | Etapas disponíveis |
+| `POST /limpar` | Multipart com `arquivo` (obrigatório), `etapas` e `modelo`; devolve `relatorio` e `imagem_png_base64` |
+
+Sem o campo `etapas`, a API usa `ruido_camera,metadados`; a página envia `dessincronizar,cego,metadados` no modo completo e `metadados` no rápido. Sem token, a API só aceita endereços locais e recusa envios vindos de outros sites (proteção contra CSRF e DNS rebinding). Limites, estados e formatos: [docs/operacao.md](docs/operacao.md).
+
 ## Configuração
 
 | Opção | Padrão | Descrição |
 |---|---|---|
-| `--etapas` | `ruido_camera,metadados` | Nomes separados por vírgulas. A limpeza de metadados ocorre no fim. |
-| `--completo` | Desligado | Executa a transformação cega e a avaliação final. |
-| `--modelo` | `stabilityai/sd-turbo` | Seleciona um modelo cadastrado para a etapa cega ou a regeneração direta. |
-| `SEMRASTRO_MODELOS` | Objeto JSON vazio | Mapeia identificadores permitidos para revisões Git completas. |
-| `SEMRASTRO_TOKEN` | Ausente | Restringe os envios locais e remotos por credencial quando configurado. |
+| `--etapas` | `ruido_camera,metadados` | Etapas separadas por vírgula. A limpeza de metadados sempre roda por último. |
+| `--completo` | Desligado | Dessincronização, regeneração cega e verificação final. |
+| `--modelo` | `stabilityai/sd-turbo` | Modelo cadastrado para a regeneração. |
+| `semrastro-app --porta` | `8000` | Porta inicial; se ocupada, tenta as seguintes. |
+| `semrastro-app --host` | `127.0.0.1` | Fora do localhost, exige `SEMRASTRO_TOKEN`. |
+| `SEMRASTRO_TOKEN` | Ausente | Token exigido nos envios (cabeçalho `Authorization: Bearer`). |
+| `SEMRASTRO_HOSTS` | Ausente | Nomes de host extras aceitos sem token, separados por vírgula (por exemplo, um nome da rede local). |
+| `SEMRASTRO_MODELOS` | `{}` | JSON que mapeia modelos permitidos para revisões Git fixas. |
 
 ## Testes
 
 ```bash
-.venv/bin/python -m pytest -q -W error -p no:cacheprovider
+.venv/bin/python -m pytest -q
 ```
 
-A suíte completa passou nos 300 testes automatizados. O ambiente leve com o extra `dev` executou 299 e pulou a integração DWT. Instale os extras `dev` e `bateria` para executar todos.
-
-| Conjunto | CPU | GPU | Aprovação nas duas |
-|---|---:|---:|---:|
-| 26 pendências | 26/26 | 26/26 | 26/26 |
-| 18 originais | 18/18 | 18/18 | 18/18 |
-| Histórico da 0.3.11 | 1311/1311 | 1311/1311 | 1311/1311 |
-| Primeira prova incorporada | 80/80 | 80/80 | 80/80 |
-| Desenvolvimento completo | 1391/1391 | 1391/1391 | 1391/1391 |
-| Prova independente | 74/78 | 77/78 | 73/78 |
-
-O histórico já inclui os grupos de 26 e 18 entradas. A primeira prova entrou na calibração depois de revelar regressões. A prova independente usou outras 20 fontes, sorteadas com o código congelado. Nela, **93,59%** das entradas válidas passaram nos dois dispositivos. Consulte os [critérios, exclusões e resultados por marca](docs/avaliacao.md).
+A suíte passa por inteiro em CPU e sem baixar modelos, e roda a cada push no GitHub Actions (ruff e pytest). Testes que precisam de GPU ou de pesos usam os marcadores `gpu` e `modelo` e são pulados quando eles não estão disponíveis. A prova de marcas d'água fica em `bateria/` e é descrita em [docs/avaliacao.md](docs/avaliacao.md#reprodução).
 
 ## Estrutura do projeto
 
 ```text
 semrastro/
-├── plugins/          # etapas de transformação
-├── detectores/       # medições de sinais e estrutura
-├── composicao.py     # composição multiescala
-├── ajuste.py         # correção final de luminância e cor
-├── percepcao.py      # LPIPS e limites de qualidade
-├── pipeline.py       # normalização, execução e verificação final
-├── cli.py            # linha de comando
-└── api.py            # FastAPI
-bateria/              # desenvolvimento e prova independente
-tests/                # testes de contrato e regressão
-docs/                 # operação e protocolo de avaliação
-dados/                # entradas, saídas e pesos locais fora do Git
+├── plugins/           # etapas: dessincronizar, cego, regeneracao, ruido_camera, metadados
+├── detectores/        # proveniência, C2PA, metadados, leitores de marca e qualidade
+├── pipeline.py        # orquestra as etapas e a verificação final
+├── outros_formatos.py # vídeo, áudio, PDF e Office
+├── pagina.py          # app web (HTML, CSS e JS sem dependências externas)
+├── api.py             # FastAPI
+├── app.py             # semrastro-app
+├── cli.py             # semrastro
+└── cli_meta.py        # semrastro-meta
+scripts/               # iniciar.sh, iniciar.ps1, iniciar.bat
+notebooks/             # notebook do Google Colab
+bateria/               # provas de remoção de marcas
+docs/                  # operação, avaliação e imagens
+tests/                 # testes automatizados
+Dockerfile, docker-compose.yml
 ```
 
 ## Solução de problemas
 
 | Sintoma | Causa provável | Correção |
 |---|---|---|
-| Destino ocupado | Já existe um lote | Use `--novo-lote`. |
-| HTTP 503 | Dependência ausente ou leitura inconclusiva | Confira `GET /plugins`, os pesos e o relatório. |
-| Memória de GPU insuficiente | Modelos concorrentes | Confira a memória disponível e use um processo por GPU. |
-| Sinal persistente | O tratamento não eliminou a evidência medida | Preserve o relatório e revise o resultado antes de usá-lo. |
+| Modo completo muito lento | Sem GPU NVIDIA | Use o Colab com GPU T4 ou o modo rápido. |
+| HTTP 401 na página | API com `SEMRASTRO_TOKEN` | Cole o token no campo **Token**. |
+| HTTP 403 na página | Acesso por um nome que não é local, ou envio vindo de outro site | Use `127.0.0.1`, defina `SEMRASTRO_TOKEN` ou inclua o nome em `SEMRASTRO_HOSTS`. |
+| HTTP 429 em lotes grandes | Cota de 30 envios por minuto com token | A página tenta de novo sozinha; o lote só fica mais lento. |
+| HTTP 503 | Dependência ausente ou leitura inconclusiva | Confira `GET /saude` e o relatório. |
+| Memória de GPU insuficiente | Outro programa usando a GPU | Feche o outro programa ou espere e tente de novo. |
+| `semrastro-meta` recusa vídeo | `ffmpeg` não instalado | Instale o `ffmpeg` pelo gerenciador de pacotes. |
+| Destino ocupado | Pasta de saída com arquivos | Use `--novo-lote` ou outra pasta. |
 
 ## Equipe
 
-Desenvolvido por Victor Colombo e equipe do LAOB.
+Desenvolvido por Victor Colombo e equipe para um hackathon entre universidades.
 
 ## Licença
 

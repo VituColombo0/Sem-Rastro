@@ -2,7 +2,7 @@
 
 ## Modos e formatos
 
-O padrão aplica ruído leve com semente 0 e remove os metadados no fim. A etapa `metadados` isolada preserva os pixels da referência, que já inclui a rotação da câmera e a conversão de perfil para sRGB. Com `--completo`, a CLI ativa `cego,metadados`. Os nomes antigos `verificado` e `garantido` são aliases de `cego`.
+O padrão aplica ruído leve com semente 0 e remove os metadados no fim. A etapa `metadados` isolada preserva os pixels da referência, que já inclui a rotação da câmera e a conversão de perfil para sRGB. Com `--completo`, a CLI ativa `dessincronizar,cego,metadados`, as mesmas etapas do modo completo da página. Na API, um `POST /limpar` sem o campo `etapas` usa o padrão `ruido_camera,metadados`. Os nomes antigos `verificado` e `garantido` são aliases de `cego`.
 
 O programa aceita entradas estáticas JPEG, PNG, WebP, HEIC, HEIF, TIFF, BMP e GIF. Para documentos com várias páginas ou animações, exporte cada quadro separadamente. A CLI aceita até 24 milhões de pixels e lado máximo de 16.384. O processamento visual precisa de dados de oito bits. O modo de metadados também aceita cinza de 16 bits sem perfil ou transparência. O redimensionamento interno da difusão precisa deixar pelo menos oito pixels em cada lado. O canal alfa é preservado. O SSIM considera alfa quando presente e o LPIPS mede RGB.
 
@@ -73,6 +73,16 @@ O campo `modelo` do formulário e a opção `--modelo` aceitam somente modelos c
 A API devolve `relatorio` e `imagem_png_base64`. Respostas 4xx sinalizam erros de entrada, autenticação, limites ou fila cheia. Uma leitura inconclusiva ou um erro interno de carregamento do modelo gera 503 sem imagem. Use o tipo `multipart/form-data` com o delimitador definido pelo cliente. O envio é local por padrão. Para acesso compartilhado, defina `SEMRASTRO_TOKEN`, use o esquema Bearer no cabeçalho de autorização e proteja a conexão no proxy de entrada. Não grave credenciais no repositório.
 
 Use um processo por GPU. Cada processo recebe até três trabalhos, executa um por vez e aplica cota de 30 uploads autenticados por minuto. São aceitos 12 MiB de arquivo com até 64 KiB de envelope, oito milhões de pixels e um quadro. O envio tem prazo de 15 segundos e a espera pela tarefa de 90 segundos. Após expirar, uma rotina nativa em curso ainda pode terminar e mantém sua vaga até lá.
+
+## Segurança da API local
+
+- **Sem token**, a API só responde a nomes de host locais (`localhost`, `127.0.0.1`, `::1`, `*.localhost`) e aos nomes listados em `SEMRASTRO_HOSTS`, separados por vírgula. Isso bloqueia o DNS rebinding. No Google Colab (variável `COLAB_RELEASE_TAG`) o host do proxy é aceito, e o notebook cria um token próprio da sessão.
+- **Envios de outros sites** são recusados com 403: `POST` com `Sec-Fetch-Site` diferente de `same-origin`/`none`, ou com `Origin` diferente do host (inclusive `Origin: null`). Isso impede que uma página aberta no navegador mande imagens para a API local (CSRF).
+- **Com `SEMRASTRO_TOKEN`**, todo envio exige `Authorization: Bearer <token>`, e vale a cota de 30 envios por minuto. A página repete o envio sozinha quando recebe 429.
+- A página é servida com `Content-Security-Policy` restrita (script embutido só por hash, `connect-src 'self'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` e `Cross-Origin-Resource-Policy: same-origin`. Todo texto vindo do usuário ou do arquivo é inserido como texto, nunca como HTML.
+- O C2PA é lido sem rede (sem manifesto remoto e sem OCSP) na API, na CLI e no `semrastro-meta`. Um arquivo preparado não consegue fazer o servidor acessar uma URL externa nem revelar o IP de quem o limpa.
+- O `semrastro-meta` chama o `ffmpeg` com argumentos em lista, `-protocol_whitelist file` e prazo; recusa links simbólicos; limita as partes XML de documentos Office a 32 MiB, contra bombas de descompressão; e escapa caracteres de controle antes de imprimir nomes e etiquetas no terminal.
+- O contêiner Docker roda com usuário sem privilégios, gera um token quando nenhum é definido e publica a porta só em `127.0.0.1`.
 
 ## Referências anteriores
 
