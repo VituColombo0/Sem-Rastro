@@ -10,12 +10,13 @@ from concurrent.futures import ThreadPoolExecutor
 from hmac import compare_digest
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from PIL import Image, UnidentifiedImageError
 from python_multipart.exceptions import MultipartParseError
 from starlette.datastructures import UploadFile
 
 from .imagens import FORMATOS, LimiteImagem, validar
+from .pagina import HTML
 from .pipeline import ALIAS, COMPLETO, PADRAO, executar, parametros_modelo, planejar
 from .plugins import carregar_todos
 from .plugins.regeneracao import modelos
@@ -30,6 +31,11 @@ _VAGAS = threading.BoundedSemaphore(3)
 _TRABALHADOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="imagem")
 _COTA_LOCK = threading.Lock()
 _COTA = []
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def pagina():
+    return HTML
 
 
 @app.get("/plugins")

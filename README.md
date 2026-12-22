@@ -41,6 +41,9 @@ São 20 fontes novas (10 imagens de IA e 10 fotos), e cada uma recebeu cada marc
 
 Sem a etapa geométrica, a versão 0.3.12 removeu a marca espectral em **0 de 20** casos.
 
+> [!WARNING]
+> **Detectores de estilo de IA não são enganados.** Com as mesmas 20 fontes, o detector aberto `haywoodsloan/ai-image-detector-deploy` marcou como IA 8 de 10 imagens de IA antes e 10 de 10 depois. Nas fotos reais, foi de 0 de 10 para 4 de 10. `Organika/sdxl-detector` foi de 8 para 7 de 10. Ruído de câmera e recompressão JPEG depois da limpeza não mudaram esse quadro. O Sem-Rastro remove proveniência explícita (metadados, C2PA) e marcas d'água, mas não a aparência estatística de imagem gerada.
+
 ## Arquitetura
 
 ```mermaid
@@ -113,6 +116,14 @@ Para subir a API local em uma porta livre, rode o comando e consulte a porta ind
 ```
 
 Consulte `GET /plugins` antes de enviar `POST /limpar`. Os campos multipart são `arquivo`, `etapas` e `modelo`. Só o arquivo é obrigatório. O modo completo corresponde a `etapas=cego`. Veja os [limites, estados e formatos](docs/operacao.md).
+
+### Página de demonstração
+
+Suba a API e abra `http://127.0.0.1:8000/` no navegador. A página envia a imagem, mostra o original e a versão limpa lado a lado, resume metadados, C2PA, SSIM, LPIPS e leitores de marca, e oferece o PNG para baixar.
+
+```bash
+.venv/bin/uvicorn semrastro.api:app --host 127.0.0.1 --port 8000
+```
 
 ## Configuração
 

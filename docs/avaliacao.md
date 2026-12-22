@@ -29,8 +29,21 @@ As 20 fontes novas são 10 imagens de IA e 10 fotos reais do dataset `julienluca
 
 A marca inserida saiu em 106 de 106 entradas válidas. As quatro reprovações vêm do leitor TrustMark do próprio pipeline, que acusou sinal só na saída, sem sinal na fonte nem na entrada. A prova conta esses casos em `falhas_so_por_alarme_falso`. DWT-DCT tem só 6 entradas válidas porque o próprio método lê mal a marca intacta em muitas imagens.
 
+### Detectores de estilo
+
+Classificadores abertos de imagem de IA nas mesmas 20 fontes (10 de IA, 10 fotos), contando probabilidade de IA acima de 0,5:
+
+| Detector | IA antes | IA depois | Fotos antes | Fotos depois |
+|---|---:|---:|---:|---:|
+| `haywoodsloan/ai-image-detector-deploy` | 8/10 | 10/10 | 0/10 | 4/10 |
+| `Organika/sdxl-detector` | 8/10 | 7/10 | 1/10 | 3/10 |
+| `umm-maybe/AI-image-detector` | 3/10 | 2/10 | 2/10 | 2/10 |
+
+A regeneração usa um modelo de difusão, então a saída pode parecer mais "gerada" que a entrada. Ruído de sensor (sigma 2 a 4) e JPEG (75 a 90) depois do modo completo variaram no máximo uma ou duas imagens.
+
 ### Limites
 
+- Detectores de estilo continuam reconhecendo imagens de IA, e passam a marcar parte das fotos processadas.
 - A marca espectral motivou a mudança. Depois disso ela deixou de ser desconhecida: só DWT-DCT continua fora de qualquer decisão de projeto. Uma prova futura precisa de outra família nova (por exemplo, Tree-Ring).
 - Marcas com sincronização geométrica própria (padrões de referência, leitura invariante a rotação) não foram testadas. SynthID e a marca da OpenAI continuam sem leitor público.
 - A geometria corta de 2% a 3% das bordas e gira o conteúdo de leve. Para uso em que o enquadramento exato importa, use `--etapas cego` (sem geometria).
