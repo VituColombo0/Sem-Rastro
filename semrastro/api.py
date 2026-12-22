@@ -2,14 +2,17 @@
 
 import asyncio
 import base64
+import hashlib
 import inspect
 import io
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from hmac import compare_digest
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -44,9 +47,87 @@ _MIME = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
 _C2PA_LOCAL = {"verify": {"remote_manifest_fetch": False, "ocsp_fetch": False}}
 
 
+# Hosts aceitos sem SEMRASTRO_TOKEN. Sem esta lista, um site qualquer pode apontar o
+# próprio domínio para 127.0.0.1 (DNS rebinding) e ler as respostas da API local.
+_HOSTS_LOCAIS = frozenset({"localhost", "127.0.0.1", "::1"})
+_SITES_PERMITIDOS = frozenset({"same-origin", "none"})
+
+
+def _nome_host(valor):
+    """Nome do cabeçalho Host sem a porta (IPv6 vem entre colchetes)."""
+    valor = valor.strip().lower()
+    if valor.startswith("["):
+        return valor[1:].partition("]")[0]
+    return valor.rpartition(":")[0] if valor.count(":") == 1 else valor
+
+
+def _host_permitido(request):
+    if os.getenv("SEMRASTRO_TOKEN"):
+        return True  # com token, ele é a proteção (o navegador de outro site não o tem)
+    if os.getenv("COLAB_RELEASE_TAG"):
+        # No Colab o servidor roda numa máquina do Google atrás do proxy do Colab, não no
+        # loopback de quem navega; o Host que chega é o do proxy.
+        return True
+    extras = {h.strip().lower() for h in os.getenv("SEMRASTRO_HOSTS", "").split(",") if h.strip()}
+    host = _nome_host(request.headers.get("host", ""))
+    if "*" in extras or host in extras or host in _HOSTS_LOCAIS or host.endswith(".localhost"):
+        return True
+    # Cliente de testes do Starlette (endereço que nenhuma conexão real tem).
+    return host == "testserver" and bool(request.client) and request.client.host == "testclient"
+
+
+def _origem_cruzada(request):
+    """POST vindo de outro site (CSRF): o navegador manda Sec-Fetch-Site ou Origin."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return False
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site.strip().lower() not in _SITES_PERMITIDOS
+    origem = request.headers.get("origin")
+    if origem is None:
+        return False  # curl, scripts: não é navegador
+    return urlsplit(origem.strip()).netloc.lower() != request.headers.get("host", "").lower()
+
+
+def _csp(html):
+    """Política da página: só os scripts embutidos (por hash), sem nenhum recurso externo."""
+    blocos = re.findall(r"<script\b[^>]*>(.*?)</script>", html, re.S)
+    hashes = " ".join(
+        "'sha256-" + base64.b64encode(hashlib.sha256(b.encode()).digest()).decode() + "'"
+        for b in blocos
+    )
+    origem_scripts = hashes or "'none'"
+    return (
+        f"default-src 'none'; script-src {origem_scripts}; "
+        "style-src 'unsafe-inline'; img-src blob: data:; connect-src 'self'; "
+        "base-uri 'none'; form-action 'none'"
+    )
+
+
+_CSP = _csp(HTML)
+
+
+@app.middleware("http")
+async def _protecoes(request: Request, chamar_proximo):
+    if not _host_permitido(request):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Host não permitido. Use 127.0.0.1 ou defina SEMRASTRO_TOKEN."},
+        )
+    if _origem_cruzada(request):
+        return JSONResponse(
+            status_code=403, content={"detail": "Requisição de outro site recusada"}
+        )
+    resposta = await chamar_proximo(request)
+    resposta.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resposta.headers.setdefault("Referrer-Policy", "no-referrer")
+    resposta.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    return resposta
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def pagina():
-    return HTML
+    return HTMLResponse(HTML, headers={"Content-Security-Policy": _CSP})
 
 
 @app.get("/favicon.ico", include_in_schema=False)

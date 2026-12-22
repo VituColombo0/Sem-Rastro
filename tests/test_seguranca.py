@@ -103,3 +103,116 @@ def test_sem_volta_para_leitura_padrao(monkeypatch):
     monkeypatch.setattr(c2pa, "Context", contexto_quebrado)
     assert D.proveniencia(_png_remoto("http://127.0.0.1:9/x"))["c2pa"] is None
     assert chamadas == []
+
+
+# --- API local: CSRF, DNS rebinding e cabeçalhos --------------------------------
+
+
+def _png():
+    b = BytesIO()
+    Image.new("RGB", (24, 16), "red").save(b, "PNG")
+    return b.getvalue()
+
+
+@pytest.fixture
+def api_local(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from semrastro import api
+
+    for nome in ("SEMRASTRO_TOKEN", "SEMRASTRO_HOSTS", "COLAB_RELEASE_TAG"):
+        monkeypatch.delenv(nome, raising=False)
+    with TestClient(api.app, raise_server_exceptions=False) as c:
+        yield c
+
+
+def _limpar(cliente, **cabecalhos):
+    return cliente.post(
+        "/limpar",
+        files={"arquivo": ("a.png", _png(), "image/png")},
+        data={"etapas": "metadados"},
+        headers=cabecalhos,
+    )
+
+
+@pytest.mark.parametrize(
+    "cabecalhos",
+    [
+        {"Sec-Fetch-Site": "cross-site", "Origin": "https://site-qualquer.example"},
+        {"Sec-Fetch-Site": "same-site", "Origin": "http://localhost:3000"},
+        {"Origin": "https://site-qualquer.example"},  # navegador sem Sec-Fetch-Site
+        {"Origin": "null"},  # iframe isolado / arquivo local
+    ],
+)
+def test_post_de_outro_site_e_recusado(api_local, cabecalhos):
+    """Um site aberto no navegador conseguia mandar POST /limpar para a API local."""
+    r = _limpar(api_local, **cabecalhos)
+    assert r.status_code == 403
+    assert "outro site" in r.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "cabecalhos",
+    [
+        {},  # curl / scripts
+        {"Sec-Fetch-Site": "same-origin", "Origin": "http://testserver"},
+        {"Origin": "http://testserver"},
+    ],
+)
+def test_post_da_propria_pagina_continua(api_local, cabecalhos):
+    assert _limpar(api_local, **cabecalhos).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["site-do-atacante.example", "site.example:8000", "10.0.0.5"])
+def test_host_estranho_sem_token_e_recusado(api_local, host):
+    """DNS rebinding: domínio do atacante apontado para 127.0.0.1 lia a API local."""
+    assert api_local.get("/saude", headers={"Host": host}).status_code == 403
+    assert _limpar(api_local, Host=host).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "host", ["localhost:8000", "127.0.0.1:8000", "[::1]:8000", "app.localhost"]
+)
+def test_hosts_locais_aceitos(api_local, host):
+    assert api_local.get("/saude", headers={"Host": host}).status_code == 200
+
+
+def test_hosts_extras_token_e_colab(api_local, monkeypatch):
+    estranho = {"Host": "semrastro.lan:8000"}
+    assert api_local.get("/saude", headers=estranho).status_code == 403
+    monkeypatch.setenv("SEMRASTRO_HOSTS", "outro.lan, semrastro.lan")
+    assert api_local.get("/saude", headers=estranho).status_code == 200
+    monkeypatch.delenv("SEMRASTRO_HOSTS")
+    monkeypatch.setenv("COLAB_RELEASE_TAG", "release-colab")
+    assert api_local.get("/saude", headers=estranho).status_code == 200
+    monkeypatch.delenv("COLAB_RELEASE_TAG")
+    # Com token, o Host não importa: o token é a proteção (e continua exigido).
+    monkeypatch.setenv("SEMRASTRO_TOKEN", "segredo-de-teste")  # segredo-ok
+    assert api_local.get("/saude", headers=estranho).status_code == 200
+    assert _limpar(api_local, Host="semrastro.lan").status_code == 401
+
+
+def test_pagina_tem_csp_que_cobre_o_script(api_local):
+    import base64
+    import hashlib
+    import re
+
+    r = api_local.get("/")
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'none'" in csp and "connect-src 'self'" in csp
+    assert "unsafe-inline" not in csp.split("script-src", 1)[1].split(";", 1)[0]
+    scripts = re.findall(r"<script\b[^>]*>(.*?)</script>", r.text, re.S)
+    assert scripts
+    for s in scripts:
+        h = base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()
+        assert f"'sha256-{h}'" in csp
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_pagina_nao_usa_html_com_dados():
+    """Nomes de arquivo e relatório só entram na página como texto."""
+    from semrastro.pagina import HTML
+
+    script = HTML.split("<script>", 1)[1]
+    for sumidouro in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+        assert sumidouro not in script
