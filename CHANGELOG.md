@@ -66,23 +66,10 @@ quem escreveu esta seção; confira antes de publicar a versão.
   texturizadas. Na 0.3.12 a correção final só é aceita com ganho simultâneo de SSIM e
   LPIPS.
 
-## [0.2.0] - 2026-12-20
-
-Marco retroativo: o número 0.2.0 nunca foi gravado no `pyproject.toml` (que pulou de
-0.1.0 para 0.3.0). Agrupa as mudanças entre a estrutura inicial e o modo cego.
-
-### Adicionado
-
-- Detectores de C2PA e de imagem gerada por IA; bateria com arquivos reais.
-- Modo garantido, leitura de TrustMark, suporte a HEIC, WEBP e TIFF, rotação pelo EXIF e
-  verificação do arquivo final.
-
-### Alterado
-
-- Regeneração com VAE em blocos (`vae.enable_tiling()`) e limite de tamanho (`max_lado`).
-- README com resultados de C2PA, do conjunto de imagens reais e das duas marcas d'água.
-
 ## [0.1.0] - 2026-12-20
+
+Versão gravada no `pyproject.toml` desde a estrutura inicial até o modo cego (que já saiu
+como 0.3.0; não houve 0.2.0).
 
 ### Adicionado
 
@@ -90,9 +77,13 @@ Marco retroativo: o número 0.2.0 nunca foi gravado no `pyproject.toml` (que pul
 - Bateria de testes com marca d'água DWT-DCT (dwtDctSvd) e geração de imagens.
 - Limpeza de metadados sempre na última etapa do pipeline.
 - Regeneração com força padrão de 0.12.
+- Detectores de C2PA e de imagem gerada por IA; bateria com arquivos reais.
+- Modo garantido, leitura de TrustMark, suporte a HEIC, WEBP e TIFF, rotação pelo EXIF e
+  verificação do arquivo final.
+- Regeneração com VAE em blocos (`vae.enable_tiling()`) e limite de tamanho (`max_lado`).
+- README com resultados de C2PA, do conjunto de imagens reais e das duas marcas d'água.
 
 [0.5.0]: https://github.com/VituColombo0/Sem-Rastro/compare/46dd05f...HEAD
 [0.4.0]: https://github.com/VituColombo0/Sem-Rastro/compare/73be6ce...46dd05f
 [0.3.0]: https://github.com/VituColombo0/Sem-Rastro/compare/5f5d981...73be6ce
-[0.2.0]: https://github.com/VituColombo0/Sem-Rastro/compare/c3599de...5f5d981
-[0.1.0]: https://github.com/VituColombo0/Sem-Rastro/commit/c3599de
+[0.1.0]: https://github.com/VituColombo0/Sem-Rastro/commits/5f5d981

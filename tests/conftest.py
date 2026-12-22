@@ -34,16 +34,24 @@ def pytest_configure(config):
     )
 
 
+def _ligada(nome):
+    # Mesmos valores verdadeiros que o huggingface_hub aceita em HF_HUB_OFFLINE.
+    return os.environ.get(nome, "").strip().upper() in {"1", "ON", "YES", "TRUE"}
+
+
 def _tem_cuda():
     if find_spec("torch") is None:
         return False
-    import torch
+    try:
+        import torch
 
-    return torch.cuda.is_available()
+        return torch.cuda.is_available()
+    except Exception:  # torch quebrado ou sem bibliotecas CUDA: trata como sem GPU
+        return False
 
 
 def pytest_collection_modifyitems(config, items):
-    sem_modelos = "1" in (os.environ.get("HF_HUB_OFFLINE"), os.environ.get("SEMRASTRO_SEM_MODELOS"))
+    sem_modelos = _ligada("HF_HUB_OFFLINE") or _ligada("SEMRASTRO_SEM_MODELOS")
     cuda = None
     for item in items:
         if item.get_closest_marker("gpu"):
