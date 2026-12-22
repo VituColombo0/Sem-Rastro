@@ -17,7 +17,6 @@ from PIL import Image, UnidentifiedImageError
 from python_multipart.exceptions import MultipartParseError
 from starlette.datastructures import UploadFile
 
-from . import detectores
 from .imagens import FORMATOS, LimiteImagem, validar
 from .pagina import HTML
 from .pipeline import ALIAS, COMPLETO, PADRAO, executar, parametros_modelo, planejar
@@ -40,6 +39,9 @@ _TRABALHADOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="imagem")
 _COTA_LOCK = threading.Lock()
 _COTA = []
 _MIME = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
+# O arquivo enviado é de terceiros: nunca seguir a URL de manifesto remoto que ele aponte
+# (evita o servidor fazer requisições para endereços escolhidos por quem envia).
+_C2PA_LOCAL = {"verify": {"remote_manifest_fetch": False, "ocsp_fetch": False}}
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -111,6 +113,36 @@ def _aceita_originais(funcao):
         return "dados_originais" in inspect.signature(funcao).parameters
     except (TypeError, ValueError):
         return False
+
+
+def _c2pa_entrada(dados, mime):
+    """Diz se a entrada traz manifesto C2PA, lendo só o que está no arquivo.
+
+    Presença de manifesto não equivale a autenticação da assinatura. Um manifesto
+    apenas referenciado por URL vira estado "remoto" e não é buscado.
+    """
+    try:
+        import c2pa
+    except ImportError:
+        return {"c2pa": None, "estado": "indisponivel"}
+    erro = c2pa.C2paError
+    invalidos = tuple(
+        getattr(erro, n) for n in ("Manifest", "Decoding", "Verify") if hasattr(erro, n)
+    )
+    try:
+        with c2pa.Context(c2pa.Settings.from_dict(_C2PA_LOCAL)) as contexto:
+            with c2pa.Reader(mime, io.BytesIO(dados), context=contexto):
+                return {"c2pa": True, "estado": "detectado"}
+    except erro as exc:
+        if isinstance(exc, erro.ManifestNotFound):
+            return {"c2pa": False, "estado": "nao_detectado"}
+        if isinstance(exc, getattr(erro, "RemoteManifest", ())) or str(exc).startswith("Remote"):
+            return {"c2pa": None, "estado": "remoto"}
+        if invalidos and isinstance(exc, invalidos):
+            return {"c2pa": None, "estado": "invalido", "motivo": type(exc).__name__}
+        return {"c2pa": None, "estado": "erro", "motivo": type(exc).__name__}
+    except (OSError, ValueError, RuntimeError, TypeError) as exc:
+        return {"c2pa": None, "estado": "erro", "motivo": type(exc).__name__}
 
 
 def _autorizar(request):
@@ -201,7 +233,7 @@ def _processar(dados, etapas, params):
     rel = resultado.relatorio
     if "proveniencia_original" not in rel and formato in _MIME:
         # Sem o relatório de proveniência do pipeline, ao menos diz se a entrada tinha C2PA.
-        rel["c2pa_entrada"] = detectores.c2pa_bytes(dados, _MIME[formato])
+        rel["c2pa_entrada"] = _c2pa_entrada(dados, _MIME[formato])
     if rel["estado"] == "inconclusivo":
         return JSONResponse(status_code=503, content={"relatorio": rel})
     return JSONResponse(

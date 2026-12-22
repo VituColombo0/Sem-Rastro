@@ -104,3 +104,41 @@ def test_jpeg_com_metadados(cliente):
     assert rel["antes"]["exif"] is True
     assert rel["depois"]["tem_metadados"] is False
     assert rel["c2pa_entrada"]["estado"] == "nao_detectado"
+
+
+def test_c2pa_da_entrada_nao_busca_manifesto_remoto(cliente):
+    """Arquivo de terceiros não pode fazer o servidor buscar uma URL escolhida por quem envia."""
+    import http.server
+    import threading
+
+    pytest.importorskip("c2pa")
+    pedidos = []
+
+    class Registro(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            pedidos.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    servidor = http.server.HTTPServer(("127.0.0.1", 0), Registro)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{servidor.server_port}/manifesto.c2pa"
+        xmp = (
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF '
+            'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+            '<rdf:Description rdf:about="" xmlns:dcterms="http://purl.org/dc/terms/" '
+            f'dcterms:provenance="{url}"/></rdf:RDF></x:xmpmeta>'
+        )
+        buf = BytesIO()
+        Image.new("RGB", (32, 32), "blue").save(buf, "JPEG", xmp=xmp.encode())
+        r = _enviar(cliente, buf.getvalue(), nome="remoto.jpg", tipo="image/jpeg")
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+    assert r.status_code == 200
+    assert r.json()["relatorio"]["c2pa_entrada"] == {"c2pa": None, "estado": "remoto"}
+    assert pedidos == []

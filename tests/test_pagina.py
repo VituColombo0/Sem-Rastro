@@ -49,6 +49,7 @@ def test_resultado_por_arquivo(pagina):
         "class:'comparador'",
         "type:'range'",
         "proveniencia_original",
+        "manifesto remoto (não buscado)",
         "Assinado por ",
         "SSIM",
         "LPIPS",

@@ -297,7 +297,8 @@ function enviar(it){
     const modo=sel?sel.value:'rapido';it.modo=modo;
     const fd=new FormData();fd.append('arquivo',it.arquivo,it.nome);fd.append('etapas',MODOS[modo]);
     const x=new XMLHttpRequest();x.open('POST','limpar');x.timeout=180000;
-    if(tok.value)x.setRequestHeader('Authorization','Bearer '+tok.value);
+    try{if(tok.value)x.setRequestHeader('Authorization','Bearer '+tok.value)}
+    catch(e){definir(it,'erro','erro','Erro','Token com caracteres inválidos.');res();return}
     const inicio=performance.now();let timer=null;
     definir(it,'processando','processando','Enviando…');barra(it,0);
     anunciar('Processando '+it.nome+'.');
@@ -393,10 +394,13 @@ function tipoFonte(t){
   if(/digitalCapture/i.test(s))return'foto de câmera';
   return s.split('/').pop();
 }
+const LEITURA_C2PA={detectado:['presente na entrada','alerta'],nao_detectado:['não encontrado',''],invalido:['manifesto inválido','alerta'],remoto:['manifesto remoto (não buscado)','alerta'],erro:['não foi possível ler',''],indisponivel:['leitor C2PA indisponível','']};
 function cartaoC2paOriginal(rel){
   const p=rel.proveniencia_original;
   if(p&&typeof p==='object'){
-    if(p.presente===false||p.c2pa===false||p.estado==='nao_detectado')return cartao('C2PA original','não encontrado','');
+    const tfp=tipoFonte(p.tipo_fonte||p.digital_source_type);
+    if(p.presente===false||p.c2pa===false||p.estado==='nao_detectado')return cartao('C2PA original','não encontrado','',tfp?'metadados dizem: '+tfp:'');
+    if(p.estado&&p.estado!=='detectado'&&LEITURA_C2PA[p.estado])return cartao('C2PA original',LEITURA_C2PA[p.estado][0],LEITURA_C2PA[p.estado][1],tfp?'metadados dizem: '+tfp:'');
     const ass=texto(p.assinante||p.emissor||p.signer||p.issuer),ger=texto(p.gerador||p.claim_generator||p.software);
     const tf=tipoFonte(p.tipo_fonte||p.digital_source_type);
     let v=ass?'Assinado por '+ass:'Manifesto presente';if(tf)v+=' — '+tf;
@@ -404,8 +408,7 @@ function cartaoC2paOriginal(rel){
   }
   const c=rel.c2pa_entrada;
   if(c&&c.estado){
-    const m={detectado:['presente na entrada','alerta'],nao_detectado:['não encontrado',''],invalido:['manifesto inválido','alerta'],erro:['não foi possível ler','']};
-    const[v,cls]=m[c.estado]||[c.estado,''];
+    const[v,cls]=LEITURA_C2PA[c.estado]||[c.estado,''];
     return cartao('C2PA original',v,cls);
   }
   return cartao('C2PA original','não informado','','veja os metadados da entrada');
