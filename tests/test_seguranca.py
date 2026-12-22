@@ -165,7 +165,10 @@ def test_post_da_propria_pagina_continua(api_local, cabecalhos):
     assert _limpar(api_local, **cabecalhos).status_code == 200
 
 
-@pytest.mark.parametrize("host", ["site-do-atacante.example", "site.example:8000", "10.0.0.5"])
+@pytest.mark.parametrize(
+    "host",
+    ["site-do-atacante.example", "site.example:8000", "10.0.0.5"],  # segredo-ok (IP fictício)
+)
 def test_host_estranho_sem_token_e_recusado(api_local, host):
     """DNS rebinding: domínio do atacante apontado para 127.0.0.1 lia a API local."""
     assert api_local.get("/saude", headers={"Host": host}).status_code == 403
