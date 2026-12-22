@@ -658,3 +658,84 @@ def test_cli_falha_em_um_arquivo_nao_para_lote(tmp_path, monkeypatch):
     rel = json.loads((tmp_path / "s" / "relatorio.json").read_text(encoding="utf-8"))
     assert rel["resumo"]["erros"] == 1 and rel["resumo"]["ok"] == 1
     assert "falha simulada" in rel["arquivos"]["a.docx"]["erro"]
+
+
+# ---------------------------------------------------------------- revisão
+
+
+def _ftyp(marca, *compativeis):
+    caixa = marca + b"\x00\x00\x00\x00" + b"".join(compativeis)
+    return (8 + len(caixa)).to_bytes(4, "big") + b"ftyp" + caixa + b"\x00" * 64
+
+
+@pytest.mark.parametrize(
+    "cabecalho",
+    [
+        _ftyp(b"heic", b"mif1", b"heic"),
+        _ftyp(b"avif", b"avif", b"mif1", b"miaf"),
+        _ftyp(b"mif1", b"mif1", b"heic"),
+        _ftyp(b"msf1", b"msf1", b"hevc"),
+        _ftyp(b"crx ", b"crx ", b"isom"),
+    ],
+    ids=["heic", "avif", "heif-mif1", "heif-sequencia", "cr3"],
+)
+def test_imagens_isobmff_nao_viram_video(tmp_path, cabecalho):
+    """HEIC/AVIF/CR3 têm ``ftyp`` como o MP4, mas são fotos: o comando as ignora."""
+    (tmp_path / "foto.heic").write_bytes(cabecalho)
+    assert detectar_tipo(tmp_path / "foto.heic") is None
+
+
+def test_mp4_com_marcas_comuns_continua_video(tmp_path):
+    for marca, tipo in ((b"isom", "mp4"), (b"mp42", "mp4"), (b"qt  ", "mov"), (b"M4A ", "m4a")):
+        (tmp_path / "v").write_bytes(_ftyp(marca, b"isom", b"iso2", b"mp41"))
+        assert detectar_tipo(tmp_path / "v") == tipo
+
+
+def test_cli_ignora_fotos_heif_e_avif(tmp_path):
+    entrada = tmp_path / "e"
+    entrada.mkdir()
+    (entrada / "foto.heic").write_bytes(_ftyp(b"heic", b"mif1", b"heic"))
+    (entrada / "foto.avif").write_bytes(_ftyp(b"avif", b"avif", b"mif1"))
+    (entrada / "doc.docx").write_bytes(_docx())
+    assert cli_meta.main([str(entrada), str(tmp_path / "s")]) == 0
+    rel = json.loads((tmp_path / "s" / "relatorio.json").read_text(encoding="utf-8"))
+    assert sorted(rel["ignorados"]) == ["foto.avif", "foto.heic"]
+    assert not (tmp_path / "s" / "foto.avif").exists()
+
+
+@precisa_ffmpeg
+def test_cli_erro_de_midia_sem_caminho_absoluto(tmp_path):
+    entrada = tmp_path / "pasta-secreta"
+    entrada.mkdir()
+    (entrada / "quebrado.mp4").write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x13" * 200)
+    assert cli_meta.main([str(entrada), str(tmp_path / "s")]) == 1
+    texto = (tmp_path / "s" / "relatorio.json").read_text(encoding="utf-8")
+    assert "quebrado.mp4" in texto
+    assert str(tmp_path) not in texto and "pasta-secreta" not in texto
+
+
+def test_publica_sem_link_fisico(tmp_path, monkeypatch):
+    """Em FAT/exFAT o os.link falha: a saída sai por cópia exclusiva, sem sobrescrever."""
+
+    def sem_link(*_a, **_k):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(outros_formatos.os, "link", sem_link)
+    (tmp_path / "e.docx").write_bytes(_docx())
+    r = limpar_arquivo(tmp_path / "e.docx", tmp_path / "s.docx")
+    assert r["ok"]
+    assert detectar_tipo(tmp_path / "s.docx") == "docx"
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".semrastro-")] == []
+    tmp = tmp_path / "t"
+    tmp.write_bytes(b"novo")
+    (tmp_path / "existe").write_bytes(b"antigo")
+    with pytest.raises(FileExistsError):
+        outros_formatos._publicar_temporario(tmp, tmp_path / "existe")
+    assert (tmp_path / "existe").read_bytes() == b"antigo"
+
+
+def test_inspecionar_office_respeita_limite_do_zip(tmp_path, monkeypatch):
+    (tmp_path / "e.docx").write_bytes(_docx())
+    monkeypatch.setattr(outros_formatos, "MAX_DESCOMPACTADO_ZIP", 100)
+    with pytest.raises(ValueError, match="grande demais"):
+        inspecionar(tmp_path / "e.docx")

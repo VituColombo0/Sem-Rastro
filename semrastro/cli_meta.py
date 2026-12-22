@@ -51,6 +51,13 @@ def planejar(entrada: Path, saida: Path):
     return saida, lote, ignorados
 
 
+def _sem_caminhos_absolutos(msg: str, origem: Path, destino: Path, saida: Path, rel) -> str:
+    """O relatório só leva caminhos relativos, também nas mensagens de erro."""
+    for absoluto, curto in ((origem, rel), (destino, rel), (saida, "SAIDA")):
+        msg = msg.replace(str(absoluto), str(curto))
+    return msg
+
+
 def _linha(rel, rel_dict):
     estado = "OK" if rel_dict["ok"] else "RESTOU"
     partes = [
@@ -99,8 +106,9 @@ def main(argv=None):
             )
         except Exception as exc:  # noqa: BLE001 - um arquivo ruim não interrompe o lote
             falhas += 1
-            arquivos[str(rel)] = {"ok": False, "erro": f"{type(exc).__name__}: {exc}"}
-            print(f"ERRO   {rel}: {exc}")
+            msg = _sem_caminhos_absolutos(str(exc), origem, saida / rel, saida, rel)
+            arquivos[str(rel)] = {"ok": False, "erro": f"{type(exc).__name__}: {msg}"}
+            print(f"ERRO   {rel}: {msg}")
             continue
         arquivos[str(rel)] = r
         falhas += not r["ok"]

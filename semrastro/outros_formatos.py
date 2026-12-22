@@ -67,6 +67,13 @@ _ETIQUETAS_NEUTRAS = {
 # sobra só "Lavf" ou "Lavc <codificador>", sem versão, que não identifica a origem.
 _ENCODER_NEUTRO = re.compile(r"Lav[cf]( [\w-]+)?")
 
+# Marcas ISOBMFF de imagens (HEIF/HEIC, AVIF, CR3): usam a caixa ``ftyp`` como o MP4,
+# mas são fotos e ficam com o comando ``semrastro``.
+_MARCAS_IMAGEM = {
+    b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"mif2", b"msf1",
+    b"avif", b"avis", b"avio", b"crx ", b"jpgs", b"jpeg",
+}  # fmt: skip
+
 # Unidades SEI por codec (tipos de NAL), removidas com o filtro filter_units.
 _SEI = {"h264": "6", "hevc": "39|40"}
 
@@ -149,6 +156,13 @@ def _tipo_por_cabecalho(b) -> str | None:
     """Tipo pelos bytes iniciais (assinaturas dos contêineres)."""
     if b[4:8] == b"ftyp":
         marca = b[8:12]
+        tamanho = int.from_bytes(b[:4], "big")
+        compativeis = b[16 : min(max(tamanho, 16), len(b))]
+        marcas = {marca} | {compativeis[i : i + 4] for i in range(0, len(compativeis) - 3, 4)}
+        video = {b"isom", b"mp41", b"mp42", b"qt  ", b"M4A ", b"M4V ", b"3gp4", b"3gp5"}
+        heif = b"mif1" in marcas or b"msf1" in marcas
+        if marca in _MARCAS_IMAGEM or (heif and not marcas & video):
+            return None
         if marca == b"qt  ":
             return "mov"
         if marca in (b"M4A ", b"M4B ", b"M4P ", b"F4A "):
@@ -214,7 +228,20 @@ def _publicar_temporario(tmp: Path, destino: Path):
     """Liga o temporário ao destino sem nunca sobrescrever um arquivo existente."""
     try:
         tmp.chmod(0o644)
-        os.link(tmp, destino)
+        try:
+            os.link(tmp, destino)
+        except FileExistsError:
+            raise
+        except OSError:
+            # Sistema de arquivos sem links (FAT/exFAT, alguns compartilhamentos de rede):
+            # cópia com criação exclusiva, que também nunca sobrescreve.
+            with open(tmp, "rb") as origem, open(destino, "xb") as saida:
+                try:
+                    shutil.copyfileobj(origem, saida, 1 << 20)
+                except BaseException:
+                    saida.close()
+                    destino.unlink(missing_ok=True)
+                    raise
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -223,6 +250,14 @@ def _temporario(destino: Path) -> Path:
     destino.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=destino.parent, prefix=".semrastro-", delete=False) as t:
         return Path(t.name)
+
+
+def _sem_caminhos(texto: str, *caminhos) -> str:
+    """Troca caminhos absolutos pelo nome do arquivo (relatórios não devem expor pastas)."""
+    for c in caminhos:
+        c = Path(c)
+        texto = texto.replace(str(c.resolve()), c.name).replace(str(c), c.name)
+    return texto
 
 
 def _diferenca(antes: dict, depois: dict, neutro) -> tuple[list, list]:
@@ -263,7 +298,8 @@ def sondar(caminho, tipo) -> dict:
     ]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
     if res.returncode:
-        raise ValueError(f"ffprobe não conseguiu ler o arquivo: {res.stderr.strip()[-300:]}")
+        erro = _sem_caminhos(res.stderr.strip(), caminho)[-300:]
+        raise ValueError(f"ffprobe não conseguiu ler o arquivo: {erro}")
     return json.loads(res.stdout or "{}")
 
 
@@ -358,7 +394,8 @@ def _limpar_midia(entrada, saida, tipo, *, recodificar, remover_sei, timeout):
         cmd, sei = _comando_ffmpeg(entrada, tmp, tipo, sonda, recodificar, remover_sei)
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         if res.returncode:
-            raise RuntimeError(f"ffmpeg falhou: {res.stderr.strip()[-500:]}")
+            erro = _sem_caminhos(res.stderr.strip(), entrada, tmp)[-500:]
+            raise RuntimeError(f"ffmpeg falhou: {erro}")
         depois_sonda = sondar(tmp, tipo)
         _publicar_temporario(tmp, saida)
     finally:
@@ -612,8 +649,20 @@ def _e_c2pa_zip(nome: str) -> bool:
     return baixo.endswith(".c2pa") or (baixo.startswith("meta-inf/") and "c2pa" in baixo)
 
 
+def _verificar_zip(z):
+    infos = z.infolist()
+    if len(infos) > MAX_ENTRADAS_ZIP:
+        raise ValueError("Documento com entradas demais")
+    if sum(i.file_size for i in infos) > MAX_DESCOMPACTADO_ZIP:
+        raise ValueError("Documento grande demais depois de descompactado")
+    for i in infos:
+        if i.flag_bits & 0x1:
+            raise ValueError("Documento Office criptografado não é suportado")
+
+
 def _itens_office(caminho) -> dict:
     with zipfile.ZipFile(caminho) as z:
+        _verificar_zip(z)
         partes = _rels_pacote(z)
         nomes = z.namelist()
         itens = {}
@@ -633,17 +682,6 @@ def _itens_office(caminho) -> dict:
         if z.comment:
             itens["comentario_zip"] = z.comment.decode("utf-8", "replace")[:200]
     return itens
-
-
-def _verificar_zip(z):
-    infos = z.infolist()
-    if len(infos) > MAX_ENTRADAS_ZIP:
-        raise ValueError("Documento com entradas demais")
-    if sum(i.file_size for i in infos) > MAX_DESCOMPACTADO_ZIP:
-        raise ValueError("Documento grande demais depois de descompactado")
-    for i in infos:
-        if i.flag_bits & 0x1:
-            raise ValueError("Documento Office criptografado não é suportado")
 
 
 def _xml_sem(dados, tag, atributo, valores) -> bytes:
