@@ -168,7 +168,9 @@ const anunciar=t=>{$('#anuncio').textContent=t};
 const tamanho=b=>b<1024?b+' B':b<1048576?Math.round(b/1024)+' KB':(b/1048576).toFixed(1)+' MB';
 const num=(x,d=3)=>x==null||isNaN(x)?'—':Number(x).toFixed(d);
 const texto=v=>v==null?'':typeof v==='object'?String(v.nome||v.name||v.titulo||JSON.stringify(v)):String(v);
-const base=n=>{const i=n.lastIndexOf('.');return(i>0?n.slice(0,i):n)||'imagem'};
+/* Nome vem do arquivo do usuário: sem barras, controles nem ponto inicial, para o ZIP
+   não ter entradas que saem da pasta ao ser extraído (zip slip). */
+const base=n=>{n=String(n).replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g,'_').replace(/^[.\s]+/,'');const i=n.lastIndexOf('.');return(i>0?n.slice(0,i):n)||'imagem'};
 const nomeSaida=n=>base(n)+'-limpo.png';
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
 const carimbo=()=>new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');

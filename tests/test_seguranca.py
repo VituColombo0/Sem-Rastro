@@ -266,3 +266,24 @@ def test_semrastro_meta_nao_imprime_controle_cru(tmp_path, capsys):
     saida = capsys.readouterr().out
     assert "\x1b" not in saida and "\x07" not in saida
     assert "\\x1b]0;titulo\\x07" in saida and "\\x1b[2J" in saida
+
+
+def test_nomes_no_zip_da_pagina_nao_saem_da_pasta():
+    """Nome como ..\\..\\x.png (válido no Linux) virava entrada de ZIP que escapa ao extrair."""
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    from semrastro.pagina import HTML
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node ausente")
+    linha = re.search(r"^const base=.*$", HTML, re.M).group(0)
+    nomes = ["..\\..\\evil.png", "a/b.png", ".bashrc.png", "x\x1b:y?.jpg", "foto.final.png", ".png"]
+    js = f"{linha}\nconsole.log(JSON.stringify({json.dumps(nomes)}.map(base)));"
+    saida = json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True).stdout)
+    for nome in saida:
+        assert nome and not re.search(r'[\\/:*?"<>|\x00-\x1f]', nome) and not nome.startswith(".")
+    assert saida[4] == "foto.final"
