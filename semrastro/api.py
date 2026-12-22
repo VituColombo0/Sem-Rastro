@@ -2,26 +2,34 @@
 
 import asyncio
 import base64
+import inspect
 import io
 import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from hmac import compare_digest
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from PIL import Image, UnidentifiedImageError
 from python_multipart.exceptions import MultipartParseError
 from starlette.datastructures import UploadFile
 
+from . import detectores
 from .imagens import FORMATOS, LimiteImagem, validar
 from .pagina import HTML
 from .pipeline import ALIAS, COMPLETO, PADRAO, executar, parametros_modelo, planejar
 from .plugins import carregar_todos
 from .plugins.regeneracao import modelos
 
-app = FastAPI(title="Sem-Rastro", version="0.4.0")
+try:
+    from . import __version__ as VERSAO
+except ImportError:
+    VERSAO = "0.4.0"
+
+app = FastAPI(title="Sem-Rastro", version=VERSAO)
 MAX_ARQUIVO = 12 * 1024**2
 MAX_CORPO = MAX_ARQUIVO + 64 * 1024
 MAX_PIXELS = 8_000_000
@@ -31,11 +39,18 @@ _VAGAS = threading.BoundedSemaphore(3)
 _TRABALHADOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="imagem")
 _COTA_LOCK = threading.Lock()
 _COTA = []
+_MIME = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def pagina():
     return HTML
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    # O ícone já vem embutido na página; responde vazio para o navegador não registrar 404.
+    return Response(status_code=204)
 
 
 @app.get("/plugins")
@@ -57,6 +72,45 @@ def plugins():
             for nome, cls in carregar_todos().items()
         },
     }
+
+
+@lru_cache(maxsize=1)
+def _gpu():
+    """Diz se há GPU CUDA para a regeneração (consulta feita uma vez por processo)."""
+    try:
+        import torch
+    except ImportError:
+        return False
+    try:
+        return bool(torch.cuda.is_available())
+    except RuntimeError:
+        return False
+
+
+@app.get("/saude")
+def saude():
+    """Estado do servidor para o app web: versão, GPU, etapas, modos e limites."""
+    disponiveis = [nome for nome, cls in carregar_todos().items() if not cls.faltantes()]
+    return {
+        "ok": True,
+        "versao": VERSAO,
+        "gpu": _gpu(),
+        "etapas_disponiveis": disponiveis,
+        "modos": {"completo": list(COMPLETO), "rapido": ["metadados"]},
+        "limites": {
+            "arquivo_bytes": MAX_ARQUIVO,
+            "pixels": MAX_PIXELS,
+            "formatos": list(FORMATOS),
+        },
+    }
+
+
+def _aceita_originais(funcao):
+    """Compatibilidade: só passa os bytes originais se executar() tiver esse parâmetro."""
+    try:
+        return "dados_originais" in inspect.signature(funcao).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 def _autorizar(request):
@@ -130,8 +184,12 @@ def _processar(dados, etapas, params):
         with Image.open(io.BytesIO(dados), formats=FORMATOS) as img:
             validar(img, MAX_PIXELS)
             img.load()
+            formato = img.format
             try:
-                resultado = executar(img, etapas, params)
+                if _aceita_originais(executar):
+                    resultado = executar(img, etapas, params, dados_originais=dados)
+                else:
+                    resultado = executar(img, etapas, params)
             except (ImportError, RuntimeError, OSError) as exc:
                 raise HTTPException(503, "Falha no processamento ou na verificação") from exc
     except (LimiteImagem, Image.DecompressionBombError) as exc:
@@ -141,6 +199,9 @@ def _processar(dados, etapas, params):
     except (ValueError, SyntaxError, OSError, EOFError) as exc:
         raise HTTPException(422, "Imagem inválida ou incompatível com as etapas") from exc
     rel = resultado.relatorio
+    if "proveniencia_original" not in rel and formato in _MIME:
+        # Sem o relatório de proveniência do pipeline, ao menos diz se a entrada tinha C2PA.
+        rel["c2pa_entrada"] = detectores.c2pa_bytes(dados, _MIME[formato])
     if rel["estado"] == "inconclusivo":
         return JSONResponse(status_code=503, content={"relatorio": rel})
     return JSONResponse(
