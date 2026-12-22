@@ -51,10 +51,23 @@ def qualidade(orig, nova):
     return res
 
 
+# Nunca buscar manifesto remoto nem OCSP: um arquivo enviado não pode fazer o servidor acessar a rede.
+_C2PA_LOCAL = {"verify": {"remote_manifest_fetch": False, "ocsp_fetch": False}}
+
+
+def _leitor_c2pa(mime: str, dados: bytes):
+    try:
+        contexto = c2pa.Context(c2pa.Settings.from_dict(_C2PA_LOCAL))
+        return c2pa.Reader(mime, io.BytesIO(dados), context=contexto)
+    except (AttributeError, TypeError):
+        # Versões/dublês sem suporte a contexto: leitura padrão.
+        return c2pa.Reader(mime, io.BytesIO(dados))
+
+
 def _ler_c2pa(dados: bytes, mime: str) -> tuple[dict, dict | None]:
     """Resumo no formato de c2pa_bytes e, quando houver, o JSON do armazém de manifestos."""
     try:
-        with c2pa.Reader(mime, io.BytesIO(dados)) as leitor:
+        with _leitor_c2pa(mime, dados) as leitor:
             try:
                 armazem = json.loads(leitor.json())
             except Exception:

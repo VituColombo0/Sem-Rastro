@@ -79,7 +79,7 @@ def test_c2pa_da_entrada_no_relatorio(cliente):
     assert rel["c2pa_entrada"]["estado"] == "nao_detectado"
 
 
-def test_proveniencia_do_pipeline_tem_prioridade(cliente, monkeypatch):
+def test_proveniencia_do_pipeline_e_preservada(cliente, monkeypatch):
     original = api.executar
 
     def com_proveniencia(img, etapas=None, params=None, dados_originais=None):
@@ -90,7 +90,7 @@ def test_proveniencia_do_pipeline_tem_prioridade(cliente, monkeypatch):
     monkeypatch.setattr(api, "executar", com_proveniencia)
     rel = _enviar(cliente, _png()).json()["relatorio"]
     assert rel["proveniencia_original"] == {"presente": False}
-    assert "c2pa_entrada" not in rel
+    assert rel["c2pa_entrada"]["estado"] == "nao_detectado"
 
 
 def test_jpeg_com_metadados(cliente):

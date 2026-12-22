@@ -231,8 +231,9 @@ def _processar(dados, etapas, params):
     except (ValueError, SyntaxError, OSError, EOFError) as exc:
         raise HTTPException(422, "Imagem inválida ou incompatível com as etapas") from exc
     rel = resultado.relatorio
-    if "proveniencia_original" not in rel and formato in _MIME:
-        # Sem o relatório de proveniência do pipeline, ao menos diz se a entrada tinha C2PA.
+    if formato in _MIME:
+        # Leitura local (sem buscar manifesto remoto) do C2PA da entrada; complementa
+        # proveniencia_original, que traz assinante, gerador e tipo de fonte.
         rel["c2pa_entrada"] = _c2pa_entrada(dados, _MIME[formato])
     if rel["estado"] == "inconclusivo":
         return JSONResponse(status_code=503, content={"relatorio": rel})
