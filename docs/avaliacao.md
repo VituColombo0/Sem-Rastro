@@ -1,5 +1,36 @@
 # Prova independente e fidelidade visual
 
+## Versão 0.5.0: imagens reais do ChatGPT e do Gemini
+
+Ensaio de 22/12/2026, ponta a ponta pelo app web (`POST /limpar`), numa máquina com RTX 5070.
+
+### Material
+
+Dez imagens geradas pela equipe e baixadas pelo botão de download de cada serviço, sem edição: cinco do ChatGPT e cinco do Gemini, variando entre fotorrealistas, cenas com muito detalhe, cor chapada e texto escrito. As imagens não estão no repositório.
+
+### Critério
+
+- **C2PA:** leitor oficial `c2pa-python`, sem rede (sem manifesto remoto e sem OCSP), antes e depois.
+- **Metadados:** EXIF, XMP, IPTC e textos PNG pela verificação byte a byte do pipeline.
+- **Marcas:** leitores TrustMark e DWT do pipeline na saída.
+- **Qualidade:** SSIM e LPIPS contra a entrada, com a geometria compensada.
+- **Estilo de IA:** classificadores abertos `haywoodsloan/ai-image-detector-deploy` e `Organika/sdxl-detector`, só para registro. O Sem-Rastro não é otimizado contra eles.
+
+### Resultados
+
+| Medida | Antes | Depois (modo completo) |
+|---|---:|---:|
+| Manifesto C2PA | 9 de 10 (5 assinados pela OpenAI, 4 pelo Google) | 0 de 10 |
+| EXIF e outros metadados | 4 de 10 | 0 de 10 |
+| TrustMark ou DWT lidos na saída | | 0 de 10 |
+| SSIM | | 0,880 a 0,990 |
+| LPIPS | | 0,004 a 0,089 |
+| Tempo por imagem | | 2 a 6 s |
+
+A imagem sem C2PA na entrada provavelmente perdeu o manifesto antes de chegar à equipe. No modo rápido (só metadados), o SSIM é 1,000 e o tempo fica entre 0,2 e 0,7 s.
+
+Os classificadores de estilo continuam marcando as imagens como IA depois da limpeza (haywoodsloan: de 0,50–1,00 para 0,89–1,00). Na imagem que já chegou sem C2PA, a pontuação subiu de 0,00 para 0,89, porque a regeneração por difusão deixa padrões que esses classificadores reconhecem. O SynthID não tem leitor público; a verificação dele fica com o verificador do próprio Google.
+
 ## Versão 0.4.0: dessincronização geométrica
 
 ### Motivo
@@ -370,7 +401,7 @@ Antes do ajuste final, a versão em desenvolvimento aprovou 78 de 80 entradas ne
 
 A tabela mostra a medição depois do ajuste. Os dois casos passaram nos dois dispositivos. As fontes geradas podem ter o mesmo nome em lotes diferentes. O protocolo distingue as imagens pelo hash. O lote adicional usou a chave de sorteio `b5a5a0ece10dc49b6142beec80c7d1c7`, a semente de geração `401002324` e a semente de marcas `efc532b1540e80bc58ff4da02905a341`.
 
-### Resultados no PC do Rossi
+### Resultados na máquina com GPU (RTX 5070)
 
 A GPU processou todos os grupos da tabela. As conferências repetiram o LPIPS-Alex v0.1 e as leituras de TrustMark Q na CPU e na GPU. As metas exigem SSIM maior que 0,85 e LPIPS menor que 0,10, sem arredondamento. Os extremos incluem as entradas excluídas da eficácia e a maior medida de LPIPS nas conferências.
 
@@ -459,7 +490,7 @@ O ajuste usa a textura e o contraste da luminância já medidos na entrada. Some
 
 O plugin produz os pixels antes da leitura de marcas. Os resultados dos leitores na bateria anterior orientaram a escolha dos parâmetros globais. Por isso, as 930 entradas anteriores contam como regressão. A prova inédita ficou separada até o registro dos hashes do código.
 
-### Resultados no PC do Rossi
+### Resultados na máquina com GPU (RTX 5070)
 
 A tabela cobre o processamento na GPU. Os leitores de TrustMark Q e o LPIPS-Alex v0.1 rodaram nos dois dispositivos sobre cada PNG. Os extremos incluem as entradas excluídas da eficácia e a maior medida de LPIPS nas conferências. Os testes exigiram SSIM maior que 0,85, LPIPS menor que 0,10, pixels alterados, PNG íntegro e leituras negativas, inclusive para mensagens invertidas nos testes por bits.
 
@@ -648,7 +679,7 @@ O leitor de TrustMark Q na CPU também sinalizou a saída anterior de `text.png`
 
 A composição recebe os pixels da entrada e as duas reconstruções. A escolha exige pixels diferentes, SSIM estritamente acima de 0,85 e LPIPS-Alex v0.1 estritamente abaixo de 0,10. Os leitores avaliam o PNG depois da escolha. As mensagens, os nomes dos arquivos e as leituras ficam fora da seleção.
 
-### Resultados no PC do Rossi
+### Resultados na máquina com GPU (RTX 5070)
 
 Os sete primeiros lotes são históricos. A nova versão mudou 90 de 330 saídas. Entre as saídas que mudaram, 82 tiveram SSIM maior e 84 tiveram LPIPS menor. As 18 imagens do conjunto original passaram novamente. O oitavo lote usou dez fontes novas com cada marca inserida em separado. Os hashes das entradas marcadas coincidiram entre as versões em todos os 370 pares.
 
@@ -754,7 +785,7 @@ Com SD-Turbo, o primeiro perfil passou a transferir menos detalhe do guia VAE. O
 
 A seleção das propostas mantém três requisitos. A imagem precisa mudar, o SSIM deve superar 0,85 e o LPIPS-Alex v0.1 deve ficar abaixo de 0,10 em relação à entrada marcada. A ordem dos perfis é fixa. O modelo recebe apenas os pixels. Os leitores avaliam o PNG depois da escolha. Na bateria, o campo `rastreio_sinais` mostra se a referência sem a marca de teste ou a entrada marcada já acionava os leitores operacionais que sinalizaram a saída. Uma leitura isolada na saída continua reprovando o caso. Uma falha do leitor nunca conta como leitura negativa.
 
-### Resultados no PC do Rossi
+### Resultados na máquina com GPU (RTX 5070)
 
 | Lote | Saídas | Válidos | Aprovados em 0.3.2 | Aprovados em 0.3.3 | Menor SSIM | Maior LPIPS |
 |---|---:|---:|---:|---:|---:|---:|
@@ -821,7 +852,7 @@ Com SD-Turbo, o modo completo obtém duas referências a partir da mesma entrada
 
 Apenas o SSIM, o LPIPS e a mudança efetiva de pixels determinam qual proposta será entregue. A ordem dos perfis é fixa e a mesma para todas as imagens. O processamento não recebe nomes, famílias ou chaves de teste. Os leitores operacionais recebem o PNG pronto e podem apontar pendências. O programa não faz outra tentativa com base no veredito.
 
-### Resultados no PC do Rossi
+### Resultados na máquina com GPU (RTX 5070)
 
 | Lote | Saídas | Válidos | Aprovados em 0.3.1 | Aprovados em 0.3.2 | Menor SSIM | Maior LPIPS |
 |---|---:|---:|---:|---:|---:|---:|

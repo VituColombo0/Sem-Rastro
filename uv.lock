@@ -4726,6 +4726,7 @@ dependencies = [
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pillow-heif", version = "1.8.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pillow-heif", version = "1.9.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "pypdf" },
     { name = "scikit-image", version = "0.25.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scikit-image", version = "0.26.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
@@ -4813,6 +4814,7 @@ requires-dist = [
     { name = "opencv-python", marker = "extra == 'completo'", specifier = ">=4.11" },
     { name = "pillow", specifier = ">=12" },
     { name = "pillow-heif", specifier = ">=1.0" },
+    { name = "pypdf", specifier = ">=5" },
     { name = "pypdf", marker = "extra == 'meta'", specifier = ">=5" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "python-multipart", marker = "extra == 'api'", specifier = ">=0.0.26" },

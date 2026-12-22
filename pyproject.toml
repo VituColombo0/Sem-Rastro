@@ -5,7 +5,7 @@ description = "Processamento de imagens, verificação de metadados e avaliaçã
 requires-python = ">=3.10"
 dependencies = [
     "pillow>=12", "pillow-heif>=1.0", "numpy>=1.26",
-    "scikit-image>=0.25", "c2pa-python>=0.39.2,<0.40",
+    "scikit-image>=0.25", "c2pa-python>=0.39.2,<0.40", "pypdf>=5",
 ]
 
 [project.optional-dependencies]

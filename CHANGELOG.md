@@ -15,9 +15,10 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   celular.
 - Relatório de proveniência do original: assinante, gerador e tipo de fonte IPTC declarados
   no C2PA (por exemplo `OpenAI OpCo, LLC` / `trainedAlgorithmicMedia` e `Google LLC` /
-  `algorithmicallyEnhanced`), também na CLI e na API (`GET /saude`, `c2pa_entrada`).
+  `algorithmicallyEnhanced`), também na CLI e na API (`POST /limpar`: `proveniencia_original` e `c2pa_entrada`).
 - `semrastro-meta`: limpeza de metadados e C2PA de vídeo e áudio (remux com ffmpeg, sem
-  recodificar), PDF e documentos do Office.
+  recodificar), PDF e documentos do Office. O `pypdf` passa a ser dependência básica, então PDF
+  funciona em qualquer forma de instalação.
 - Formas de usar sem montar ambiente: scripts `iniciar.sh`, `iniciar.ps1` e `iniciar.bat`
   (com `--leve`), `Dockerfile` e `docker-compose.yml` (perfil `gpu`) e notebook do Google
   Colab com token gerado por sessão.
@@ -36,7 +37,7 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Nomes usados no ZIP gerado pela página são saneados (sem barras, `:` ou controles).
 - `semrastro-meta` limita partes XML do Office a 32 MiB e escapa caracteres de controle
   no terminal.
-- Scripts de início baixam o instalador do uv em versão fixa e só por HTTPS.
+- Scripts de início baixam o instalador do uv em versão fixa, por URL HTTPS (o `iniciar.sh` também recusa redirecionamento para HTTP).
 
 ### Verificado
 

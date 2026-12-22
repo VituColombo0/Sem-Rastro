@@ -52,7 +52,7 @@ Imagens de geradores como ChatGPT e Gemini saem com rastros de origem em três c
 Detalhes, critérios e casos reprovados por alarme falso do leitor: [docs/avaliacao.md](docs/avaliacao.md).
 
 > [!WARNING]
-> **Limites conhecidos.** Detectores de "estilo de IA" (classificadores como Hive ou os abertos `haywoodsloan/ai-image-detector-deploy` e `Organika/sdxl-detector`) continuam reconhecendo as imagens como geradas, e a regeneração pode até aumentar essa pontuação. Marcas fechadas, como o SynthID do Google, não têm leitor público, então a remoção delas não pôde ser medida aqui. Em vídeo e áudio, o Sem-Rastro remove só metadados e C2PA, não marcas d'água.
+> **Limites conhecidos.** Detectores de "estilo de IA" (medidos com os abertos `haywoodsloan/ai-image-detector-deploy` e `Organika/sdxl-detector`; comerciais como o Hive não foram testados) continuam reconhecendo as imagens como geradas, e a regeneração pode até aumentar essa pontuação. Marcas fechadas, como o SynthID do Google, não têm leitor público, então a remoção delas não pôde ser medida aqui. Em vídeo e áudio, o Sem-Rastro remove só metadados e C2PA, não marcas d'água.
 
 ## Arquitetura
 
@@ -86,7 +86,7 @@ Escolha uma das formas abaixo. Todas abrem o mesmo app no navegador.
 [![Abrir no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/VituColombo0/Sem-Rastro/blob/main/notebooks/Sem_Rastro_Colab.ipynb)
 
 1. Abra o notebook pelo botão acima e troque o ambiente de execução para **GPU T4**.
-2. Rode as células em ordem. A célula do app abre a página dentro do Colab e num link para outra aba, já com um token aleatório só daquela sessão; outra célula recebe várias imagens e devolve um ZIP.
+2. Rode as células em ordem. A célula do app abre a página dentro do Colab e num link para outra aba, e mostra um token aleatório só daquela sessão: copie e cole no campo **Token** da página. Outra célula recebe várias imagens e devolve um ZIP.
 3. No fim, rode a célula **Encerrar** e desconecte o ambiente para liberar a GPU.
 
 ### Linux e macOS
@@ -124,7 +124,7 @@ Escolha uma das formas abaixo. Todas abrem o mesmo app no navegador.
 docker compose up --build
 ```
 
-O app fica em `http://127.0.0.1:8000`. No contêiner o token é obrigatório: defina `SEMRASTRO_TOKEN` ou copie o token mostrado no log e cole no campo **Token** da página. Com GPU NVIDIA e o NVIDIA Container Toolkit:
+O app fica em `http://127.0.0.1:8000`. Esse serviço é a versão leve (só metadados e C2PA); para o modo completo, use o perfil `gpu` abaixo. No contêiner o token é obrigatório: defina `SEMRASTRO_TOKEN` ou copie o token mostrado no log e cole no campo **Token** da página. Com GPU NVIDIA e o NVIDIA Container Toolkit:
 
 ```bash
 docker compose --profile gpu up --build semrastro-gpu
@@ -155,7 +155,7 @@ O comando escolhe uma porta livre, mostra `Sem-Rastro pronto em http://127.0.0.1
 ```
 
 ```text
-foto.png -> foto.png | SSIM 0.9716 | LPIPS 0.0052 | processado_sem_confirmacao
+foto.png -> foto.png | SSIM 0.9716 | LPIPS 0.0052 | estrutura PNG validada | TrustMark nao_detectado | DWT nao_detectado | processado_sem_confirmacao
   C2PA original: OpenAI OpCo, LLC (trainedAlgorithmicMedia) -> removido
 ```
 
@@ -169,7 +169,7 @@ O estado `processado_sem_confirmacao` significa que nenhum leitor disponível en
 .venv/bin/semrastro-meta arquivos/ saida/
 ```
 
-Aceita MP4, MOV, M4A, WebM, MKV, AVI, MP3, WAV, OGG, FLAC, PDF, DOCX, XLSX e PPTX. Remuxa a mídia sem recodificar (use `--recodificar` se algum rastro sobrar) e relê cada arquivo para listar o que restou. Termina com código 0 quando tudo saiu limpo, 1 quando sobrou algum rastro e 2 em erro de uso. Cabeçalhos genéricos do codificador, como o `Lavf` que o próprio ffmpeg grava em MP3, podem permanecer: identificam a ferramenta de remux, não o gerador.
+Aceita MP4, MOV, M4A, WebM, MKV, AVI, MP3, WAV, OGG, FLAC, PDF, DOCX, XLSX e PPTX. Remuxa a mídia sem recodificar (use `--recodificar` se algum rastro sobrar) e relê cada arquivo para listar o que restou. Termina com código 0 quando tudo saiu limpo, 1 quando sobrou algum rastro ou algum arquivo falhou e 2 em erro de uso (entrada ou saída inválidas). Cabeçalhos genéricos do codificador, como o `Lavf` que o próprio ffmpeg grava em MP3, podem permanecer: identificam a ferramenta de remux, não o gerador.
 
 ### API
 
@@ -196,7 +196,7 @@ Sem o campo `etapas`, a API usa `ruido_camera,metadados`; a página envia `dessi
 | `semrastro-app --porta` | `8000` | Porta inicial; se ocupada, tenta as seguintes. |
 | `semrastro-app --host` | `127.0.0.1` | Fora do localhost, exige `SEMRASTRO_TOKEN`. |
 | `SEMRASTRO_TOKEN` | Ausente | Token exigido nos envios (cabeçalho `Authorization: Bearer`). |
-| `SEMRASTRO_HOSTS` | Ausente | Nomes de host extras aceitos sem token, separados por vírgula (por exemplo, um nome da rede local). |
+| `SEMRASTRO_HOSTS` | Ausente | Apelidos extras do próprio computador aceitos sem token, separados por vírgula (por exemplo, um nome no `/etc/hosts` que aponta para `127.0.0.1`). Acesso de outra máquina exige `SEMRASTRO_TOKEN`. |
 | `SEMRASTRO_MODELOS` | `{}` | JSON que mapeia modelos permitidos para revisões Git fixas. |
 
 ## Testes
@@ -205,7 +205,7 @@ Sem o campo `etapas`, a API usa `ruido_camera,metadados`; a página envia `dessi
 .venv/bin/python -m pytest -q
 ```
 
-A suíte passa por inteiro em CPU e sem baixar modelos, e roda a cada push no GitHub Actions (ruff e pytest). Testes que precisam de GPU ou de pesos usam os marcadores `gpu` e `modelo` e são pulados quando eles não estão disponíveis. A prova de marcas d'água fica em `bateria/` e é descrita em [docs/avaliacao.md](docs/avaliacao.md#reprodução).
+A suíte passa por inteiro em CPU e sem baixar modelos, e roda a cada push e pull request no ramo `main` pelo GitHub Actions (ruff e pytest). Os marcadores `gpu` e `modelo` ficam disponíveis para testes que precisem de GPU ou de pesos (pulados quando faltam); hoje a suíte inteira roda sem eles. A prova de marcas d'água fica em `bateria/` e é descrita em [docs/avaliacao.md](docs/avaliacao.md#reprodução).
 
 ## Estrutura do projeto
 
@@ -234,7 +234,7 @@ Dockerfile, docker-compose.yml
 |---|---|---|
 | Modo completo muito lento | Sem GPU NVIDIA | Use o Colab com GPU T4 ou o modo rápido. |
 | HTTP 401 na página | API com `SEMRASTRO_TOKEN` | Cole o token no campo **Token**. |
-| HTTP 403 na página | Acesso por um nome que não é local, ou envio vindo de outro site | Use `127.0.0.1`, defina `SEMRASTRO_TOKEN` ou inclua o nome em `SEMRASTRO_HOSTS`. |
+| HTTP 403 na página | Acesso por um nome que não é local, ou envio vindo de outro site | Use `127.0.0.1`; de outra máquina, defina `SEMRASTRO_TOKEN`. |
 | HTTP 429 em lotes grandes | Cota de 30 envios por minuto com token | A página tenta de novo sozinha; o lote só fica mais lento. |
 | HTTP 503 | Dependência ausente ou leitura inconclusiva | Confira `GET /saude` e o relatório. |
 | Memória de GPU insuficiente | Outro programa usando a GPU | Feche o outro programa ou espere e tente de novo. |
