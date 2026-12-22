@@ -61,7 +61,7 @@ jobs:
         run: |
           uv export --frozen --extra completo --no-hashes --no-emit-project \
             --no-header --no-annotate --format requirements-txt \
-            -o "$RUNNER_TEMP/restricoes.txt"
+            -o "$RUNNER_TEMP/restricoes.txt" > /dev/null
           uv pip install --constraint "$RUNNER_TEMP/restricoes.txt" --torch-backend cpu torch
           # Mesma versão do opencv-python travado, na variante headless (sem libGL).
           opencv=$(sed -n 's/^opencv-python==\([^ ;]*\).*/\1/p' "$RUNNER_TEMP/restricoes.txt")
