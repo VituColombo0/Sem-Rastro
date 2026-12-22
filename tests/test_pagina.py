@@ -80,3 +80,74 @@ def test_acessivel_e_sem_recurso_externo(pagina):
 
 def test_favicon_sem_404():
     assert TestClient(app).get("/favicon.ico").status_code == 204
+
+
+def _funcoes_js(*nomes):
+    """Recorta da página as funções/constantes pedidas (para rodar no Node)."""
+    trechos = []
+    for nome in nomes:
+        m = re.search(rf"^(const {nome}=.*?;|function {nome}\(.*?\n\}})$", HTML, re.M | re.S)
+        assert m, nome
+        trechos.append(m.group(1))
+    return "\n".join(trechos)
+
+
+def _node(codigo):
+    import json
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js ausente")
+    saida = subprocess.run([node, "-e", codigo], capture_output=True, text=True, timeout=30)
+    assert saida.returncode == 0, saida.stderr
+    return json.loads(saida.stdout)
+
+
+def test_tipo_fonte_traduz_termos_iptc():
+    # Imagens do Google chegam com "algorithmicallyEnhanced"; antes o cartão mostrava o termo cru.
+    js = _funcoes_js("texto", "FONTES", "tipoFonte")
+    casos = [
+        "http://cv.iptc.org/newscodes/digitalsourcetype/algorithmicallyEnhanced",
+        "trainedAlgorithmicMedia",
+        "compositeWithTrainedAlgorithmicMedia",
+        "algorithmicMedia",
+        "digitalCapture",
+        "minorHumanEdits",
+        "desconhecido/outraCoisa",
+    ]
+    r = _node(js + f"\nconsole.log(JSON.stringify({casos!r}.map(tipoFonte)))")
+    assert r == [
+        "aprimorado por algoritmo",
+        "gerado por IA",
+        "editado com IA",
+        "gerado por algoritmo",
+        "foto de câmera",
+        "pequenas edições humanas",
+        "outraCoisa",
+    ]
+
+
+def test_metadados_entrada_inclui_c2pa_da_proveniencia():
+    # PNG da OpenAI: antes.chaves vem vazio, mas o arquivo tinha manifesto C2PA.
+    js = _funcoes_js("metadadosEntrada")
+    r = _node(
+        js
+        + """
+const casos=[
+ {antes:{chaves:[]},proveniencia_original:{metadados:['c2pa']}},
+ {antes:{chaves:['exif','dpi']},proveniencia_original:{metadados:['c2pa','exif','xmp']}},
+ {antes:{chaves:['exif']}},
+ {antes:{chaves:['icc_profile','jfif']},proveniencia_original:{metadados:['icc']}},
+ {},
+];
+console.log(JSON.stringify(casos.map(metadadosEntrada)));"""
+    )
+    assert r == [["c2pa"], ["exif", "dpi", "c2pa", "xmp"], ["exif"], ["icc_profile", "jfif"], []]
+
+
+def test_token_em_form_que_nao_envia(pagina):
+    # Senha fora de <form> gera aviso no console; o form nunca recarrega a página.
+    assert '<form class="linha" id="form-token"' in pagina
+    assert "$('#form-token').addEventListener('submit',e=>e.preventDefault())" in pagina

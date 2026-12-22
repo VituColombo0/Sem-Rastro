@@ -120,10 +120,10 @@ footer{color:var(--sub);font-size:12.5px;text-align:center;margin-top:28px;line-
 </fieldset>
 <p id="aviso-modo" class="msg alerta"></p>
 
-<div class="linha">
+<form class="linha" id="form-token" autocomplete="off">
 <label for="token">Token (opcional)</label>
 <input type="password" id="token" autocomplete="off" spellcheck="false" placeholder="Só se o servidor exigir">
-</div>
+</form>
 
 <div id="bloco-progresso" class="progresso" hidden>
 <progress id="progresso" max="1" value="0" aria-label="Progresso da fila"></progress>
@@ -177,6 +177,7 @@ const carimbo=()=>new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
 
 /* Token opcional, lembrado só nesta aba (sessionStorage). */
 const tok=$('#token');
+$('#form-token').addEventListener('submit',e=>e.preventDefault());
 try{tok.value=sessionStorage.getItem('semrastro.token')||''}catch(e){}
 tok.addEventListener('input',()=>{try{if(tok.value)sessionStorage.setItem('semrastro.token',tok.value);else sessionStorage.removeItem('semrastro.token')}catch(e){}});
 
@@ -388,12 +389,10 @@ function comparador(it){
 function cartao(rotulo,valor,cls,extra){
   return el('div',{class:'m'},el('b',{class:cls||'',text:valor}),el('span',{text:rotulo+(extra?' · '+extra:'')}));
 }
+const FONTES=[[/composite.*trainedAlgorithmic/i,'editado com IA'],[/trainedAlgorithmicMedia/i,'gerado por IA'],[/algorithmicallyEnhanced/i,'aprimorado por algoritmo'],[/algorithmicMedia/i,'gerado por algoritmo'],[/compositeSynthetic/i,'composição com elementos sintéticos'],[/compositeCapture/i,'composição de fotos'],[/computationalCapture/i,'foto computacional'],[/digitalCapture/i,'foto de câmera'],[/screenCapture/i,'captura de tela'],[/digitalArt/i,'arte digital'],[/virtualRecording/i,'gravação virtual'],[/dataDrivenMedia/i,'gerado a partir de dados'],[/minorHumanEdits/i,'pequenas edições humanas'],[/humanEdits/i,'editado por pessoa'],[/negativeFilm|positiveFilm|\/print$/i,'digitalização']];
 function tipoFonte(t){
   if(!t)return'';const s=texto(t);
-  if(/composite.*trainedAlgorithmic/i.test(s))return'editado com IA';
-  if(/trainedAlgorithmicMedia/i.test(s))return'gerado por IA';
-  if(/algorithmicMedia/i.test(s))return'gerado por algoritmo';
-  if(/digitalCapture/i.test(s))return'foto de câmera';
+  for(const[re,nome]of FONTES)if(re.test(s))return nome;
   return s.split('/').pop();
 }
 const LEITURA_C2PA={detectado:['presente na entrada','alerta'],nao_detectado:['não encontrado',''],invalido:['manifesto inválido','alerta'],remoto:['manifesto remoto (não buscado)','alerta'],erro:['não foi possível ler',''],indisponivel:['leitor C2PA indisponível','']};
@@ -425,11 +424,17 @@ function cartaoMarcas(rel){
   else{v='leitura incompleta';cls='alerta'}
   return cartao('Marcas d’água na saída',v,cls,extra);
 }
+function metadadosEntrada(rel){
+  const p=rel.proveniencia_original,lista=[...((rel.antes||{}).chaves||[])];
+  const mesmo={icc:'icc_profile'};
+  if(p&&typeof p==='object'&&Array.isArray(p.metadados))for(const m of p.metadados){const k=mesmo[m]||m;if(!lista.includes(k))lista.push(k)}
+  return lista;
+}
 function metricas(it){
-  const rel=it.rel||{},q=rel.qualidade||{},antes=rel.antes||{},depois=rel.depois||{},fin=rel.arquivo_final;
+  const rel=it.rel||{},q=rel.qualidade||{},depois=rel.depois||{},fin=rel.arquivo_final;
   const g=el('div',{class:'metricas'});
   g.append(cartaoC2paOriginal(rel));
-  const chA=antes.chaves||[];
+  const chA=metadadosEntrada(rel);
   g.append(cartao('Metadados na entrada',chA.length?chA.join(', '):'nenhum',chA.length?'alerta':''));
   if(fin){
     const restos=[...new Set([...(fin.achados||[]),...(depois.chaves||[])])];
