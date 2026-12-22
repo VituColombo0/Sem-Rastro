@@ -58,10 +58,21 @@ def _sem_caminhos_absolutos(msg: str, origem: Path, destino: Path, saida: Path, 
     return msg
 
 
+def _imprimivel(texto) -> str:
+    """Texto seguro para o terminal: caracteres de controle viram escapes visíveis.
+
+    Nomes de arquivo e etiquetas (título, encoder...) vêm do arquivo de terceiros; um
+    ESC impresso cru deixaria o arquivo mandar sequências de controle para o terminal.
+    """
+    return "".join(
+        c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in str(texto)
+    )
+
+
 def _linha(rel, rel_dict):
     estado = "OK" if rel_dict["ok"] else "RESTOU"
     partes = [
-        f"{estado:6} {rel}",
+        f"{estado:6} {_imprimivel(rel)}",
         f"[{rel_dict['tipo']}]",
         f"removidos={len(rel_dict['removidos'])}",
         f"restantes={len(rel_dict['restantes'])}",
@@ -69,7 +80,7 @@ def _linha(rel, rel_dict):
     if rel_dict.get("c2pa_antes") and not rel_dict.get("c2pa_depois"):
         partes.append("C2PA removido")
     if rel_dict["restantes"]:
-        partes.append("(" + "; ".join(rel_dict["restantes"][:3]) + ")")
+        partes.append("(" + _imprimivel("; ".join(rel_dict["restantes"][:3])) + ")")
     return " ".join(partes)
 
 
@@ -92,7 +103,7 @@ def main(argv=None):
         saida, lote, ignorados = planejar(args.entrada, args.saida)
         saida.mkdir(parents=True, exist_ok=True)
     except (OSError, ValueError) as exc:
-        print(f"Erro: {exc}", file=sys.stderr)
+        print(f"Erro: {_imprimivel(exc)}", file=sys.stderr)
         return 2
     arquivos = {}
     falhas = 0
@@ -108,13 +119,13 @@ def main(argv=None):
             falhas += 1
             msg = _sem_caminhos_absolutos(str(exc), origem, saida / rel, saida, rel)
             arquivos[str(rel)] = {"ok": False, "erro": f"{type(exc).__name__}: {msg}"}
-            print(f"ERRO   {rel}: {msg}")
+            print(f"ERRO   {_imprimivel(rel)}: {_imprimivel(msg)}")
             continue
         arquivos[str(rel)] = r
         falhas += not r["ok"]
         print(_linha(rel, r))
     for rel in ignorados:
-        print(f"IGNORADO {rel}")
+        print(f"IGNORADO {_imprimivel(rel)}")
     resumo = {
         "total": len(lote),
         "ok": sum(1 for r in arquivos.values() if r.get("ok")),
@@ -125,7 +136,8 @@ def main(argv=None):
     publicar_json(
         saida / RELATORIO, {"resumo": resumo, "arquivos": arquivos, "ignorados": ignorados}
     )
-    print(f"{resumo['ok']}/{resumo['total']} limpos sem restos; relatório em {saida / RELATORIO}")
+    destino = _imprimivel(saida / RELATORIO)
+    print(f"{resumo['ok']}/{resumo['total']} limpos sem restos; relatório em {destino}")
     return 1 if falhas else 0
 
 

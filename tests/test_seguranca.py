@@ -216,3 +216,53 @@ def test_pagina_nao_usa_html_com_dados():
     script = HTML.split("<script>", 1)[1]
     for sumidouro in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert sumidouro not in script
+
+
+# --- semrastro-meta: zip bomba em DOCX e terminal ---------------------------------
+
+
+def _docx(caminho, core=b"<cp:coreProperties xmlns:cp='x'/>"):
+    import zipfile
+
+    ct = (
+        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/'
+        'content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'
+    )
+    with zipfile.ZipFile(caminho, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", ct)
+        z.writestr("word/document.xml", "<w:document xmlns:w='x'/>")
+        z.writestr("docProps/core.xml", core)
+    return caminho
+
+
+def test_docx_com_parte_xml_enorme_e_recusado(tmp_path, monkeypatch):
+    """core.xml de 1,5 GiB (DOCX de 1,5 MB) era lido inteiro: 3 GB de RAM medidos."""
+    monkeypatch.setattr(OF, "MAX_PARTE_XML", 4096)
+    grande = (
+        b"<cp:coreProperties xmlns:cp='x'><cp:title>"
+        + b" " * 8192
+        + b"t</cp:title></cp:coreProperties>"
+    )
+    entrada = _docx(tmp_path / "bomba.docx", grande)
+    with pytest.raises(ValueError, match="grande demais"):
+        OF.limpar_arquivo(entrada, tmp_path / "saida.docx")
+    with pytest.raises(ValueError, match="grande demais"):
+        OF.inspecionar(entrada)
+    assert not (tmp_path / "saida.docx").exists()
+    # Documento normal continua sendo limpo.
+    r = OF.limpar_arquivo(_docx(tmp_path / "ok.docx"), tmp_path / "ok-limpo.docx")
+    assert r["tipo"] == "docx"
+
+
+def test_semrastro_meta_nao_imprime_controle_cru(tmp_path, capsys):
+    """Nome de arquivo com ESC ia cru para o terminal (sequências de controle)."""
+    from semrastro import cli_meta
+
+    pasta = tmp_path / "entrada"
+    pasta.mkdir()
+    _docx(pasta / "doc\x1b]0;titulo\x07.docx")
+    (pasta / "nota\x1b[2J.txt").write_text("texto")
+    assert cli_meta.main([str(pasta), str(tmp_path / "saida")]) in (0, 1)
+    saida = capsys.readouterr().out
+    assert "\x1b" not in saida and "\x07" not in saida
+    assert "\\x1b]0;titulo\\x07" in saida and "\\x1b[2J" in saida

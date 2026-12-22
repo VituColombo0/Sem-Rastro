@@ -79,6 +79,9 @@ _SEI = {"h264": "6", "hevc": "39|40"}
 
 MAX_ENTRADAS_ZIP = 20_000
 MAX_DESCOMPACTADO_ZIP = 2 * 1024**3
+# Partes XML lidas inteiras na memória (core.xml, app.xml, .rels, [Content_Types].xml).
+# Sem este teto, um DOCX de 1,5 MB com core.xml de 1,5 GiB de espaços levava a 3 GB de RAM.
+MAX_PARTE_XML = 32 * 1024**2
 
 _NS_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _NS_CT = "http://schemas.openxmlformats.org/package/2006/content-types"
@@ -606,9 +609,21 @@ def _nomes_anexos(caminho, pypdf):
 # ---------------------------------------------------------------- Office
 
 
+def _ler_parte(z, nome) -> bytes:
+    """Lê uma parte pequena do pacote; a parte grande demais derruba o arquivo."""
+    if z.getinfo(nome).file_size > MAX_PARTE_XML:
+        raise ValueError(f"Parte {nome} grande demais para um documento Office")
+    with z.open(nome) as f:
+        # O tamanho declarado no zip pode mentir: lê no máximo um byte além do teto.
+        dados = f.read(MAX_PARTE_XML + 1)
+    if len(dados) > MAX_PARTE_XML:
+        raise ValueError(f"Parte {nome} grande demais para um documento Office")
+    return dados
+
+
 def _ler_xml(z, nome):
     try:
-        return ET.fromstring(z.read(nome))
+        return ET.fromstring(_ler_parte(z, nome))
     except (KeyError, ET.ParseError):
         return None
 
@@ -737,11 +752,11 @@ def _limpar_office(entrada, saida, tipo):
                         dados = _APP_VAZIO
                     elif nome == "_rels/.rels":
                         dados = _xml_sem(
-                            zin.read(nome), f"{{{_NS_REL}}}Relationship", "Target", remover
+                            _ler_parte(zin, nome), f"{{{_NS_REL}}}Relationship", "Target", remover
                         )
                     elif nome == "[Content_Types].xml":
                         dados = _xml_sem(
-                            zin.read(nome), f"{{{_NS_CT}}}Override", "PartName", remover
+                            _ler_parte(zin, nome), f"{{{_NS_CT}}}Override", "PartName", remover
                         )
                     else:
                         with zin.open(info) as origem, zout.open(novo, "w") as destino:
