@@ -1,0 +1,14 @@
+# Atualizações automáticas só das actions da CI. As dependências Python ficam fora de
+# propósito: torch, diffusers e trustmark são fixados de caso pensado e qualquer troca
+# precisa ser revalidada na GPU (ver docs/avaliacao.md).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
