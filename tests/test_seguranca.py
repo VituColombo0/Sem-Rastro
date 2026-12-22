@@ -1,8 +1,10 @@
 """Revisão de segurança da 0.5.0: cada teste reproduz um problema encontrado."""
 
 import http.server
+import re
 import threading
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from PIL import Image, PngImagePlugin
@@ -195,7 +197,6 @@ def test_hosts_extras_token_e_colab(api_local, monkeypatch):
 def test_pagina_tem_csp_que_cobre_o_script(api_local):
     import base64
     import hashlib
-    import re
 
     r = api_local.get("/")
     csp = r.headers["content-security-policy"]
@@ -271,7 +272,6 @@ def test_semrastro_meta_nao_imprime_controle_cru(tmp_path, capsys):
 def test_nomes_no_zip_da_pagina_nao_saem_da_pasta():
     """Nome como ..\\..\\x.png (válido no Linux) virava entrada de ZIP que escapa ao extrair."""
     import json
-    import re
     import shutil
     import subprocess
 
@@ -287,3 +287,15 @@ def test_nomes_no_zip_da_pagina_nao_saem_da_pasta():
     for nome in saida:
         assert nome and not re.search(r'[\\/:*?"<>|\x00-\x1f]', nome) and not nome.startswith(".")
     assert saida[4] == "foto.final"
+
+
+def test_scripts_baixam_uv_fixo_e_so_por_https():
+    """O instalador do uv vinha sem versão e sem travar o protocolo (curl | sh)."""
+    raiz = Path(__file__).resolve().parent.parent / "scripts"
+    sh = (raiz / "iniciar.sh").read_text()
+    ps = (raiz / "iniciar.ps1").read_text()
+    assert "--proto '=https'" in sh and "--https-only" in sh
+    assert "| sh" not in sh, "baixar inteiro antes de executar"
+    assert re.search(r"astral\.sh/uv/\$\{UV_VERSAO:-\d+\.\d+\.\d+\}/install\.sh", sh)
+    assert "Tls12" in ps and re.search(r"astral\.sh/uv/\$uvVersao/install\.ps1", ps)
+    assert "http://" not in sh + ps

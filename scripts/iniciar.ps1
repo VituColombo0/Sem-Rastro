@@ -35,7 +35,9 @@ $Extras = if ($Leve) { @("api") } elseif ($env:SEMRASTRO_EXTRAS) { $env:SEMRASTR
 $env:Path = "$env:USERPROFILE\.local\bin;$env:USERPROFILE\.cargo\bin;$env:Path"
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Write-Host "==> Instalando o uv (https://astral.sh/uv) na sua pasta de usuário..."
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex"
+    # Instalador oficial da Astral, versão fixa, por HTTPS; TLS 1.2 forçado para o PowerShell 5.1.
+    $uvVersao = if ($env:UV_VERSAO) { $env:UV_VERSAO } else { "0.13.15" }
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm https://astral.sh/uv/$uvVersao/install.ps1 | iex"
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
         Write-Error "O uv foi instalado, mas não está no PATH. Abra um terminal novo e rode de novo."

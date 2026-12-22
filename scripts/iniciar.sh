@@ -38,14 +38,20 @@ PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 export PATH
 if ! command -v uv >/dev/null 2>&1; then
     echo "==> Instalando o uv (https://astral.sh/uv) na sua pasta de usuário..."
+    # Instalador oficial da Astral, versão fixa, só por HTTPS (também nos redirecionamentos).
+    # Baixa inteiro antes de rodar: download cortado no meio não executa pela metade.
+    UV_INSTALADOR="https://astral.sh/uv/${UV_VERSAO:-0.13.15}/install.sh"
+    instalador=$(mktemp)
     if command -v curl >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh | sh
+        curl --proto '=https' --tlsv1.2 -LsSf "$UV_INSTALADOR" -o "$instalador"
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO- https://astral.sh/uv/install.sh | sh
+        wget --https-only --secure-protocol=TLSv1_2 -qO "$instalador" "$UV_INSTALADOR"
     else
         echo "Preciso de curl ou wget para instalar o uv." >&2
         exit 1
     fi
+    sh "$instalador"
+    rm -f "$instalador"
 fi
 if ! command -v uv >/dev/null 2>&1; then
     echo "O uv foi instalado, mas não está no PATH. Abra um terminal novo e rode de novo." >&2
