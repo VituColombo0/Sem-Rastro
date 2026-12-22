@@ -47,8 +47,11 @@ $TemNvidia = $false
 if ($Extras -contains "completo") {
     $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
     if ($smi) {
-        $nome = (& nvidia-smi --query-gpu=name --format=csv,noheader 2>$null | Select-Object -First 1)
-        if ($LASTEXITCODE -eq 0 -and $nome) {
+        # Sem Select-Object -First no pipeline: ele interrompe o comando antes do código de saída.
+        $saida = @(& nvidia-smi --query-gpu=name --format=csv,noheader 2>$null)
+        $codigo = $LASTEXITCODE
+        $nome = if ($saida.Count -gt 0) { "$($saida[0])".Trim() } else { "" }
+        if ($codigo -eq 0 -and $nome) {
             $TemNvidia = $true
             Write-Host "==> GPU NVIDIA encontrada: $nome"
         }
@@ -83,9 +86,14 @@ if ($Reinstalar -or -not (Test-Path $App) -or $atual -ne $Assinatura) {
             $vt = & $Python -c "import torch; print(torch.__version__.split('+')[0])"
             $vv = & $Python -c "import torchvision; print(torchvision.__version__.split('+')[0])"
             Write-Host "==> Instalando o PyTorch $vt com CUDA (índice oficial do PyTorch)..."
-            & uv pip install --python $Python --reinstall "torch==$vt" "torchvision==$vv" --index-url https://download.pytorch.org/whl/cu130
-            if ($LASTEXITCODE -ne 0) {
+            $ok = $false
+            foreach ($cu in @("cu132", "cu130", "cu128")) {
+                & uv pip install --python $Python --reinstall "torch==$vt" "torchvision==$vv" --index-url "https://download.pytorch.org/whl/$cu"
+                if ($LASTEXITCODE -eq 0) { $ok = $true; Write-Host "==> PyTorch com CUDA instalado ($cu)."; break }
+            }
+            if (-not $ok) {
                 Write-Host "==> Não consegui instalar o PyTorch com CUDA; o modo completo vai usar a CPU." -ForegroundColor Yellow
+                Write-Host "    Atualize o driver da NVIDIA e rode de novo com -Reinstalar."
             }
         }
     }
