@@ -10,7 +10,7 @@ from bateria.prova import Ensaio, carga, correspondencia
 from semrastro import detectores
 from semrastro.composicao import propostas
 from semrastro.percepcao import atende_metas
-from semrastro.pipeline import COMPLETO, executar
+from semrastro.pipeline import CEGO, executar
 from semrastro.plugins import Resultado
 from semrastro.plugins.garantido import Cego
 from semrastro.plugins.regeneracao import Regeneracao
@@ -58,7 +58,7 @@ def test_fronteira_e_uma_regeneracao(completo_simulado):
         patch.object(detectores, "medir_dwt", return_value={"estado": "nao_aplicavel"}) as dwt,
         patch.object(detectores, "medir_trustmark", return_value={"estado": "nao_detectado"}) as tm,
     ):
-        out = executar(img, COMPLETO)
+        out = executar(img, CEGO)
     gerar.assert_called_once()
     dwt.assert_called_once()
     tm.assert_called_once()

@@ -8,7 +8,7 @@ from PIL import Image
 
 from semrastro import detectores
 from semrastro.ajuste import Ajuste, aplicar_ajuste
-from semrastro.pipeline import COMPLETO, executar
+from semrastro.pipeline import CEGO, executar
 from semrastro.plugins import Resultado, garantido
 from semrastro.plugins.regeneracao import Regeneracao
 
@@ -144,7 +144,7 @@ def test_independente_das_leituras_finais(monkeypatch, completo_simulado):
             patch.object(detectores, "medir_trustmark", return_value={"estado": estado}) as tm,
             patch.object(detectores, "medir_dwt", return_value={"estado": estado}) as dwt,
         ):
-            resultados.append(executar(x, COMPLETO))
+            resultados.append(executar(x, CEGO))
             tm.assert_called_once()
             dwt.assert_called_once()
             assert tm.call_args.args[0].format == "PNG"

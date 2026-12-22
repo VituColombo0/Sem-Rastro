@@ -1,5 +1,40 @@
 # Prova independente e fidelidade visual
 
+## Versão 0.4.0: dessincronização geométrica
+
+### Motivo
+
+A prova da 0.3.12 usava as mesmas quatro famílias de marca da calibração. Para medir uma marca desconhecida, a 0.4.0 acrescentou duas famílias à prova sem mudar o modo cego: DWT-DCT (`invisible-watermark`, método `dwtDct`) e uma marca própria de espalhamento espectral na DCT da luminância (`bateria/espectro.py`, 32 bits, leitura cega por correlação com branqueamento).
+
+Com o modo cego da 0.3.12, a marca espectral sobreviveu em **20 de 20** imagens, com 94% a 100% dos bits corretos. A regeneração direta com força de 0,12 a 0,40 também não bastou: removeu 7 a 9 de 10, com SSIM entre 0,58 e 0,66. Uma rotação de 0,6° com zoom de 2% removeu 20 de 20 (no máximo 53% dos bits, nível de acaso).
+
+### Mudança
+
+O plugin `dessincronizar` gira a imagem entre 0,5° e 0,8°, amplia entre 2% e 3% e desloca até 1,5 pixel, num único reamostramento bicúbico, recortando de volta ao tamanho original. Os valores vêm de uma semente derivada dos pixels da entrada. A mesma entrada gera a mesma saída, e o relatório não grava os valores, para que não seja possível desfazer a transformação a partir da saída. O modo completo passou a ser `dessincronizar`, `cego`, `metadados`. O modo cego em si não mudou (0.3.12).
+
+SSIM e LPIPS do relatório comparam a saída com a referência já transformada, ou seja, medem a perda de conteúdo. A coluna "LPIPS contra a fonte" compara com o original sem alinhamento e inclui o efeito da geometria.
+
+### Resultado
+
+As 20 fontes novas são 10 imagens de IA e 10 fotos reais do dataset `julienlucas/midjourney-dalle-sd-nanobananapro-dataset` (itens 30 a 39 de cada classe), conferidas contra o conjunto de desenvolvimento. Execução `prova-20261222T042907Z-e53cb471`, GPU RTX 5070.
+
+| Marca | Válidas | Marca removida | Critério completo | Alarme falso do leitor | SSIM mínimo | LPIPS máximo | LPIPS contra a fonte (média) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| DWT nova | 20 | 20 | 19 | 1 | 0,855 | 0,089 | 0,136 |
+| RivaGAN | 20 | 20 | 19 | 1 | 0,852 | 0,098 | 0,143 |
+| Stable Signature | 20 | 20 | 20 | 0 | 0,861 | 0,080 | 0,161 |
+| TrustMark Q | 20 | 20 | 20 | 0 | 0,857 | 0,097 | 0,129 |
+| DWT-DCT | 6 | 6 | 6 | 0 | 0,855 | 0,081 | 0,138 |
+| Espalhamento espectral | 20 | 20 | 18 | 2 | 0,857 | 0,095 | 0,159 |
+
+A marca inserida saiu em 106 de 106 entradas válidas. As quatro reprovações vêm do leitor TrustMark do próprio pipeline, que acusou sinal só na saída, sem sinal na fonte nem na entrada. A prova conta esses casos em `falhas_so_por_alarme_falso`. DWT-DCT tem só 6 entradas válidas porque o próprio método lê mal a marca intacta em muitas imagens.
+
+### Limites
+
+- A marca espectral motivou a mudança. Depois disso ela deixou de ser desconhecida: só DWT-DCT continua fora de qualquer decisão de projeto. Uma prova futura precisa de outra família nova (por exemplo, Tree-Ring).
+- Marcas com sincronização geométrica própria (padrões de referência, leitura invariante a rotação) não foram testadas. SynthID e a marca da OpenAI continuam sem leitor público.
+- A geometria corta de 2% a 3% das bordas e gira o conteúdo de leve. Para uso em que o enquadramento exato importa, use `--etapas cego` (sem geometria).
+
 ## Modo cego da versão 0.3.12
 
 A versão resolveu as **26 pendências da 0.3.11** nos dois dispositivos. Na prova independente, passou em **73/78 (93,59%)** das entradas válidas nas duas plataformas. A 0.3.11 havia passado em 70/78 com os mesmos arquivos. Nenhuma entrada aprovada na versão anterior perdeu a aprovação no mesmo dispositivo.

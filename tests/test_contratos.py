@@ -9,7 +9,7 @@ from PIL import Image
 
 from semrastro import cli
 from semrastro import detectores as D
-from semrastro.pipeline import COMPLETO, executar, planejar
+from semrastro.pipeline import CEGO, executar, planejar
 from semrastro.plugins import Resultado, carregar_todos, registrar
 from semrastro.plugins.garantido import Verificado
 from semrastro.plugins.regeneracao import Regeneracao
@@ -22,7 +22,7 @@ def test_parametros_separados_e_nomes_unicos():
     with pytest.raises(ValueError, match="duplicado"):
         registrar(RuidoCamera)
     assert carregar_todos()["ruido_camera"] is RuidoCamera
-    assert [p.nome for p in planejar("metadados, garantido")] == list(COMPLETO)
+    assert [p.nome for p in planejar("metadados, garantido")] == list(CEGO)
 
 
 @pytest.mark.parametrize(
@@ -46,7 +46,7 @@ def test_ausencia_tambem_regenera(completo_simulado):
             Regeneracao, "aplicar", return_value=Resultado(Image.new("RGB", (64, 64), (1, 1, 1)))
         ) as aplicar,
     ):
-        out = executar(Image.new("RGB", (64, 64)), COMPLETO)
+        out = executar(Image.new("RGB", (64, 64)), CEGO)
         aplicar.assert_called_once()
     assert not out.relatorio["qualidade"]["pixels_identicos"]
     assert out.relatorio["estado"] == "processado_sem_confirmacao"
@@ -78,7 +78,7 @@ def test_sinal_persistente_e_qualidade_ruim_ficam_visiveis(
 @pytest.mark.parametrize("falha", [ImportError, RuntimeError])
 def test_falha_de_detector_inconclusiva(falha, completo_simulado):
     with patch.object(D, "trustmark", side_effect=falha):
-        out = executar(Image.new("RGB", (64, 64)), COMPLETO)
+        out = executar(Image.new("RGB", (64, 64)), CEGO)
     assert out.relatorio["estado"] == "inconclusivo"
 
 

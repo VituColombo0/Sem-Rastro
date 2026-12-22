@@ -17,9 +17,12 @@ from semrastro.imagens import validar
 from semrastro.percepcao import META_LPIPS, META_SSIM, atende_metas, lpips
 from semrastro.pipeline import COMPLETO
 
+from . import espectro
 from .assinatura import ARQUIVOS, CHAVE, Assinatura
 
-FAMILIAS = ("dwt_novo", "rivagan", "stable_signature", "trustmark")
+# As duas últimas nunca entraram na calibração do modo cego: medem marcas desconhecidas.
+FAMILIAS = ("dwt_novo", "rivagan", "stable_signature", "trustmark", "dwt_dct", "espectro")
+DESCONHECIDAS = ("dwt_dct", "espectro")
 LIMIAR = 0.85
 
 
@@ -32,7 +35,9 @@ def carga(semente, familia, identificador):
         return digest.hex()[:8]
     if familia == "rivagan":
         return np.unpackbits(np.frombuffer(digest[:4], np.uint8))
-    if familia == "dwt_novo":
+    if familia == "espectro":
+        return np.unpackbits(np.frombuffer(digest[:4], np.uint8))
+    if familia in ("dwt_novo", "dwt_dct"):
         return np.unpackbits(np.frombuffer(digest.hex()[:12].encode("ascii"), np.uint8))
     raise ValueError(familia)
 
@@ -63,7 +68,7 @@ class Ensaio:
             raise ValueError(familia)
         self.familia = familia
         self.assinatura = Assinatura(modelos) if familia == "stable_signature" else None
-        self.metodo = "rivaGan" if familia == "rivagan" else "dwtDctSvd"
+        self.metodo = {"rivagan": "rivaGan", "dwt_dct": "dwtDct"}.get(familia, "dwtDctSvd")
         if familia == "rivagan":
             from imwatermark import WatermarkEncoder
 
@@ -74,6 +79,8 @@ class Ensaio:
             return detectores.inserir_trustmark(img, bits)
         if self.assinatura:
             return self.assinatura.marcar(img)
+        if self.familia == "espectro":
+            return espectro.marcar(img, bits)
         import cv2
         from imwatermark import WatermarkEncoder
 
@@ -94,6 +101,8 @@ class Ensaio:
             }
         if self.assinatura:
             return correspondencia(bits, self.assinatura.ler(img))
+        if self.familia == "espectro":
+            return correspondencia(bits, espectro.ler(img, len(bits)))
         import cv2
         from imwatermark import WatermarkDecoder
 
@@ -184,15 +193,29 @@ def avaliar(prova, img, bits, destino):
         and saida.relatorio["arquivo_final"]["limpo"]
         and saida.relatorio["estado"] == "processado_sem_confirmacao"
     )
+    rastreio = rastrear_sinais(saida.relatorio, img, marcada)
+    # Marca inserida sumiu e a qualidade passou, mas o leitor do próprio pipeline
+    # acusou um sinal que não existia nem na fonte nem na entrada: alarme falso.
+    alarme_falso = (
+        valida
+        and not conjunta
+        and not sinal(depois)
+        and q["atingiu_meta"]
+        and saida.relatorio["arquivo_final"]["limpo"]
+        and saida.relatorio["estado"] == "sinal_detectado"
+        and bool(rastreio)
+        and all(r["apenas_na_saida"] for r in rastreio.values())
+    )
     return {
         **medicao,
+        "alarme_falso_leitor": alarme_falso,
         "entrada_sha256": sha256(entrada).hexdigest(),
         "controle": controle,
         "antes": antes,
         "depois": depois,
         "valida": valida,
         "atingiu_criterio": conjunta,
-        "rastreio_sinais": rastrear_sinais(saida.relatorio, img, marcada),
+        "rastreio_sinais": rastreio,
         "lpips_fonte": distancia_fonte,
     }
 
@@ -212,6 +235,10 @@ def consolidar(linhas):
             for item in validas
         ),
         "atingiram_criterio": sum(item["atingiu_criterio"] for item in validas),
+        "marca_inserida_removida": sum(not sinal(item["depois"]) for item in validas),
+        "falhas_so_por_alarme_falso": sum(
+            item.get("alarme_falso_leitor", False) for item in validas
+        ),
         "qualidade_aprovada": sum(atende_metas(q["ssim"], q["lpips"]) for q in qs),
         "ssim_medio": mean(q["ssim"] for q in qs) if qs else None,
         "ssim_minimo": min((q["ssim"] for q in qs), default=None),

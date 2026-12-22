@@ -8,7 +8,7 @@ from PIL import Image
 
 from semrastro import detectores
 from semrastro.composicao import _perfis_guiados, _textura, composicoes, propostas
-from semrastro.pipeline import COMPLETO, executar
+from semrastro.pipeline import CEGO, executar
 from semrastro.plugins import Resultado
 from semrastro.plugins.garantido import Cego, _atenuacao, _atenuacao_luma
 from semrastro.plugins.regeneracao import Regeneracao
@@ -60,7 +60,7 @@ def test_guia_sem_retroalimentacao(completo_simulado):
             patch.object(detectores, "medir_dwt", return_value={"estado": leitura}) as dwt,
             patch("semrastro.plugins.garantido.lpips", side_effect=[0.1, 0.07]),
         ):
-            resultado = executar(foto, COMPLETO)
+            resultado = executar(foto, CEGO)
         etapa = resultado.relatorio["etapas"][0]
         assert etapa["guia_vae"]
         assert etapa["indice_selecionado"] == 1

@@ -16,7 +16,7 @@ from semrastro import detectores
 from semrastro.arquivos import publicar, publicar_json
 from semrastro.experimentos import amostras, medir, nova_execucao, referencia
 from semrastro.percepcao import META_LPIPS, META_SSIM, REDE, atende_metas, lpips
-from semrastro.pipeline import COMPLETO
+from semrastro.pipeline import CEGO, COMPLETO
 from semrastro.plugins.garantido import Cego
 
 from .assinatura import ARQUIVOS
@@ -173,9 +173,10 @@ def _reler(img):
 
 def _conferir(entrada, saida, medida, lp_cpu, dispositivo, prova, bits):
     rel = medida["relatorio"]
-    q, etapa = rel["qualidade"], rel["etapas"][0]
+    q = rel["qualidade"]
+    etapa = next((e for e in rel["etapas"] if e["plugin"] == "cego"), {})
     _exigir(
-        tuple(e["plugin"] for e in rel["etapas"]) == COMPLETO
+        tuple(e["plugin"] for e in rel["etapas"]) in (COMPLETO, CEGO)
         and etapa["versao"] == Cego.versao
         and etapa["parametros"] == Cego.parametros
         and q["rede_lpips"] == REDE,

@@ -8,7 +8,7 @@ from PIL import Image
 
 from bateria.rodar import consolidar
 from semrastro import detectores as D
-from semrastro.pipeline import COMPLETO, executar
+from semrastro.pipeline import CEGO, executar
 from semrastro.plugins import Resultado
 from semrastro.plugins.regeneracao import Regeneracao
 
@@ -31,13 +31,13 @@ def test_ordem_e_independencia():
         patch.object(D, "medir_dwt", side_effect=medir),
         patch.object(D, "medir_trustmark", side_effect=medir),
     ):
-        positiva = executar(img, COMPLETO)
+        positiva = executar(img, CEGO)
     assert eventos == ["gerou", ("leu", "PNG"), ("leu", "PNG")]
     with (
         patch.object(D, "medir_dwt", return_value={"estado": "nao_detectado"}),
         patch.object(D, "medir_trustmark", return_value={"estado": "nao_detectado"}),
     ):
-        negativa = executar(img, COMPLETO)
+        negativa = executar(img, CEGO)
     assert positiva.png == negativa.png
     assert positiva.relatorio["estado"] == "sinal_detectado"
     assert negativa.relatorio["estado"] == "processado_sem_confirmacao"
@@ -51,7 +51,7 @@ def test_identidade_nunca_e_sucesso(completo_simulado):
         patch.object(Regeneracao, "aplicar", return_value=Resultado(img)),
         patch.object(D, "trustmark", return_value={"trustmark": False}),
     ):
-        out = executar(img, COMPLETO)
+        out = executar(img, CEGO)
     assert out.relatorio["estado"] == "sem_alteracao"
     assert out.relatorio["remocao_confirmada"] is None
 
@@ -66,7 +66,7 @@ def test_limites_independentes(ssim, distancia, aprovada, completo_simulado):
         patch.object(D, "qualidade", return_value={"ssim": ssim, "pixels_identicos": False}),
         patch("semrastro.pipeline.lpips", return_value=distancia),
     ):
-        saida = executar(Image.new("RGB", (64, 64)), COMPLETO)
+        saida = executar(Image.new("RGB", (64, 64)), CEGO)
     assert saida.relatorio["qualidade"]["atingiu_meta"] is aprovada
 
 
@@ -80,7 +80,7 @@ def test_proposta_escolhida_por_qualidade(completo_simulado):
             return_value=Resultado(Image.new("RGB", (64, 64), (105, 105, 105))),
         ),
     ):
-        saida = executar(Image.new("RGB", (64, 64), (100, 100, 100)), COMPLETO)
+        saida = executar(Image.new("RGB", (64, 64), (100, 100, 100)), CEGO)
     assert saida.relatorio["etapas"][0]["peso"] == 0.8
 
 
@@ -93,7 +93,7 @@ def test_ultima_leitura_dwt_prevalece(estado, esperado, completo_simulado):
         patch.object(D, "trustmark", return_value={"trustmark": False}),
         patch.object(D, "medir_dwt", return_value={"estado": estado}) as leitor,
     ):
-        saida = executar(Image.new("RGB", (256, 256)), COMPLETO)
+        saida = executar(Image.new("RGB", (256, 256)), CEGO)
     leitor.assert_called_once()
     assert leitor.call_args.args[0].format == "PNG"
     assert saida.relatorio["estado"] == esperado

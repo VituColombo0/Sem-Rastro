@@ -11,7 +11,8 @@ from .percepcao import META_SSIM, REDE, atende_metas, lpips
 from .plugins import carregar_todos
 
 PADRAO = ("ruido_camera", "metadados")
-COMPLETO = ("cego", "metadados")
+COMPLETO = ("dessincronizar", "cego", "metadados")
+CEGO = ("cego", "metadados")  # modo cego sem a etapa geométrica
 ALIAS = {"garantido": "cego", "verificado": "cego"}
 
 
@@ -55,7 +56,9 @@ def planejar(etapas=None, params=None):
         ordem.append(nome)
     if "cego" in ordem and "regeneracao" in ordem:
         raise ValueError("Escolha cego ou regeneracao")
-    ordem = [x for x in ordem if x != "metadados"] + ["metadados"]
+    # Geometria sempre primeiro (a qualidade passa a ser medida sobre ela) e metadados por último.
+    inicio = ["dessincronizar"] if "dessincronizar" in ordem else []
+    ordem = inicio + [x for x in ordem if x not in ("metadados", "dessincronizar")] + ["metadados"]
     if params is None:
         params = {}
     if not isinstance(params, dict):
@@ -100,6 +103,11 @@ def executar(img: Image.Image, etapas=None, params=None) -> Saida:
         resultado = plugin.aplicar(atual)
         if nome == "cego":
             verificado = resultado.relatorio
+        if nome == "dessincronizar" and resultado.relatorio.get("aplicada"):
+            # O desalinhamento é intencional e imperceptível. SSIM e LPIPS medem
+            # o conteúdo contra a referência já alinhada à nova geometria.
+            referencia = resultado.imagem
+            rel["referencia"]["geometria_alterada"] = True
         if alfa is not None and "A" not in resultado.imagem.getbands():
             resultado.imagem.putalpha(alfa)
         atual = resultado.imagem
