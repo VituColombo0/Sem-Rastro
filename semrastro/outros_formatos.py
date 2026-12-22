@@ -204,11 +204,13 @@ def _leitor_c2pa(caminho, mime) -> bool:
     if not mime:
         return False
     try:
-        import c2pa
+        # Mesmo leitor da limpeza de imagens: nunca busca o manifesto remoto que o
+        # arquivo aponte (sem isso, inspecionar um vídeo faria requisição à URL dele).
+        from .detectores import leitor_c2pa_local
     except ImportError:
         return False
     try:
-        with open(caminho, "rb") as f, c2pa.Reader(mime, f):
+        with open(caminho, "rb") as f, leitor_c2pa_local(mime, f):
             return True
     except Exception:  # noqa: BLE001 - ausência, manifesto inválido ou formato recusado
         return False

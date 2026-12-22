@@ -140,7 +140,7 @@ def test_estrutura_crc_e_fim():
 def test_erro_de_leitura_nao_e_ausencia(monkeypatch):
     dados = executar(Image.new("RGB", (8, 8))).png
 
-    def falha(*args):
+    def falha(*args, **kwargs):
         raise OSError("erro controlado")
 
     monkeypatch.setattr(c2pa, "Reader", falha)

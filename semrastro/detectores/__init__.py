@@ -5,6 +5,7 @@ import io
 import json
 import re
 import zlib
+from contextlib import contextmanager
 from importlib.metadata import PackageNotFoundError, version
 
 import c2pa
@@ -55,13 +56,21 @@ def qualidade(orig, nova):
 _C2PA_LOCAL = {"verify": {"remote_manifest_fetch": False, "ocsp_fetch": False}}
 
 
+@contextmanager
+def leitor_c2pa_local(mime: str, fluxo):
+    """Leitor C2PA que só usa o que está no arquivo: sem manifesto remoto e sem OCSP.
+
+    Não há volta para a leitura padrão do c2pa, que busca a URL de manifesto remoto
+    apontada pelo próprio arquivo (o arquivo é de terceiros; a busca seria SSRF).
+    Use em todo lugar que abrir c2pa.Reader com bytes recebidos.
+    """
+    with c2pa.Context(c2pa.Settings.from_dict(_C2PA_LOCAL)) as contexto:
+        with c2pa.Reader(mime, fluxo, context=contexto) as leitor:
+            yield leitor
+
+
 def _leitor_c2pa(mime: str, dados: bytes):
-    try:
-        contexto = c2pa.Context(c2pa.Settings.from_dict(_C2PA_LOCAL))
-        return c2pa.Reader(mime, io.BytesIO(dados), context=contexto)
-    except (AttributeError, TypeError):
-        # Versões/dublês sem suporte a contexto: leitura padrão.
-        return c2pa.Reader(mime, io.BytesIO(dados))
+    return leitor_c2pa_local(mime, io.BytesIO(dados))
 
 
 def _ler_c2pa(dados: bytes, mime: str) -> tuple[dict, dict | None]:

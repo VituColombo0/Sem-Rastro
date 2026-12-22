@@ -90,7 +90,7 @@ class LeitorSimulado:
     armazem = ARMAZEM_OPENAI
     chamadas: ClassVar[list] = []
 
-    def __init__(self, mime, fluxo):
+    def __init__(self, mime, fluxo, context=None):
         LeitorSimulado.chamadas.append(mime)
         if MARCA not in fluxo.read():
             raise c2pa.C2paError.ManifestNotFound("sem manifesto")
@@ -316,7 +316,7 @@ def test_png_truncado_ainda_lista_blocos():
 
 
 def test_falha_do_leitor_e_erro(monkeypatch):
-    def falha(*args):
+    def falha(*args, **kwargs):
         raise OSError("erro controlado")
 
     monkeypatch.setattr(c2pa, "Reader", falha)
