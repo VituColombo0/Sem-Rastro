@@ -1,0 +1,74 @@
+# Integração contínua: lint (ruff) e a suíte inteira de testes (pytest), em CPU.
+#
+# A suíte não precisa de GPU nem de modelos baixados: os testes simulam os
+# modelos. O ambiente instala as dependências travadas no uv.lock (extra "dev")
+# e, por cima, o mínimo para o teste de marca DWT-DCT rodar de verdade:
+# torch em CPU (~220 MB, em vez de ~3 GB das rodas CUDA do PyPI),
+# invisible-watermark, PyWavelets e OpenCV headless (sem libGL). As versões
+# desses complementos vêm do próprio uv.lock, via "uv export".
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Lint e testes (Python 3.12, CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      UV_FROZEN: "1"
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar o uv e o Python 3.12
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+
+      - name: Instalar as dependências travadas (extra dev)
+        run: uv sync --frozen --extra dev
+
+      - name: Ruff (lint)
+        run: uv run --no-sync ruff check --output-format=github .
+
+      - name: Ruff (formatação)
+        run: uv run --no-sync ruff format --check .
+
+      - name: Complementos para a suíte inteira (torch CPU, OpenCV headless, DWT)
+        run: |
+          uv export --frozen --extra completo --no-hashes --no-emit-project \
+            --no-header --no-annotate --format requirements-txt \
+            -o "$RUNNER_TEMP/restricoes.txt" > /dev/null
+          uv pip install --constraint "$RUNNER_TEMP/restricoes.txt" --torch-backend cpu torch
+          # Mesma versão do opencv-python travado, na variante headless (sem libGL).
+          opencv=$(sed -n 's/^opencv-python==\([^ ;]*\).*/\1/p' "$RUNNER_TEMP/restricoes.txt")
+          : "${opencv:?versão do opencv-python não encontrada no uv.lock}"
+          uv pip install --constraint "$RUNNER_TEMP/restricoes.txt" --no-deps \
+            invisible-watermark pywavelets "opencv-python-headless==$opencv"
+          uv run --no-sync python -c "import torch, cv2, imwatermark; print('torch', torch.__version__, '| cuda:', torch.cuda.is_available(), '| opencv', cv2.__version__)"
+
+      - name: Pytest
+        run: uv run --no-sync pytest -q -rs
