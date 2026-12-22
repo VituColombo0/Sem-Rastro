@@ -33,8 +33,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project \
         $(for e in $EXTRAS; do printf -- "--extra %s " "$e"; done)
 COPY semrastro ./semrastro
+# O TrustMark baixa os pesos na primeira leitura para dentro da própria pasta do pacote
+# (site-packages/trustmark/models), então ela precisa ser gravável pelo usuário do serviço.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev $(for e in $EXTRAS; do printf -- "--extra %s " "$e"; done)
+    uv sync --frozen --no-dev $(for e in $EXTRAS; do printf -- "--extra %s " "$e"; done) \
+    && for d in /opt/venv/lib/python*/site-packages/trustmark/models; do \
+        if [ -d "$d" ]; then chown -R semrastro:semrastro "$d"; fi; \
+    done
 
 COPY --chmod=755 <<'SH' /usr/local/bin/semrastro-servidor
 #!/bin/sh
