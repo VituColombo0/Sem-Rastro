@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
@@ -43,6 +44,26 @@ def planejar_lote(entrada, saida):
         destinos.add(nome)
         lote.append((f, str(rel), nome))
     return saida, lote, ignorados
+
+
+def linha_c2pa(rel: dict) -> str | None:
+    """Resumo curto do C2PA do arquivo original e do que aconteceu com ele na saída."""
+    prov = rel.get("proveniencia_original")
+    if not prov:
+        return None
+    if prov["estado"] == "nao_detectado":
+        return "C2PA original: ausente"
+    if prov["estado"] == "erro":
+        return "C2PA original: não foi possível ler"
+    if prov["estado"] == "invalido":
+        origem = "manifesto inválido"
+    else:
+        origem = prov.get("assinante") or "assinante desconhecido"
+        if prov.get("tipo_fonte"):
+            origem += f" ({prov['tipo_fonte']})"
+    final = rel.get("arquivo_final", {}).get("c2pa", {}).get("estado")
+    destino = "removido" if final == "nao_detectado" else f"saída {final or 'sem leitura'}"
+    return f"C2PA original: {origem} -> {destino}"
 
 
 def main():
@@ -87,8 +108,9 @@ def main():
         }
         for origem, nome, destino in lote:
             try:
-                with Image.open(origem, formats=FORMATOS) as imagem:
-                    resultado = executar(imagem, etapas, params)
+                dados = origem.read_bytes()
+                with Image.open(BytesIO(dados), formats=FORMATOS) as imagem:
+                    resultado = executar(imagem, etapas, params, dados_originais=dados)
                 rel = resultado.relatorio
                 publicar(saida / destino, resultado.png)
             except Exception as erro:
@@ -111,6 +133,8 @@ def main():
             print(
                 f"{nome} -> {destino} | SSIM {rel['qualidade']['ssim']} | LPIPS {rel['qualidade'].get('lpips', '-')} | estrutura PNG validada | TrustMark {rel['trustmark_final']['estado']} | DWT {rel['dwt_final']['estado']} | {rel['estado']}"
             )
+            if c2pa_linha := linha_c2pa(rel):
+                print(f"  {c2pa_linha}")
         publicar_json(saida / "relatorio.json", itens)
         publicar_json(saida / "resumo.json", resumo)
     except (ValueError, OSError) as exc:

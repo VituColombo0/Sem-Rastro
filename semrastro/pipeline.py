@@ -77,7 +77,11 @@ def planejar(etapas=None, params=None):
     return [reg[n](**params.get(n, {})) for n in ordem]
 
 
-def executar(img: Image.Image, etapas=None, params=None) -> Saida:
+def executar(
+    img: Image.Image, etapas=None, params=None, *, dados_originais: bytes | None = None
+) -> Saida:
+    """Aplica o plano e valida o PNG. Com os bytes do arquivo enviado em
+    dados_originais, o relatório inclui a proveniência lida do original."""
     plano = planejar(etapas, params)
     validar(img)
     antes = detectores.metadados(img)
@@ -92,6 +96,9 @@ def executar(img: Image.Image, etapas=None, params=None) -> Saida:
             "perfil_convertido": bool(img.info.get("icc_profile")),
         },
     }
+    if dados_originais is not None:
+        # Lido do arquivo como chegou: o objeto PIL já não carrega C2PA nem todos os blocos.
+        rel["proveniencia_original"] = detectores.proveniencia(dados_originais)
     verificado = None
     for plugin in plano:
         nome = plugin.nome
@@ -156,7 +163,7 @@ def executar(img: Image.Image, etapas=None, params=None) -> Saida:
     return Saida(atual, rel, png)
 
 
-def processar(img: Image.Image, etapas=None, params=None):
+def processar(img: Image.Image, etapas=None, params=None, *, dados_originais=None):
     """Interface original que devolve a imagem e o relatório."""
-    saida = executar(img, etapas, params)
+    saida = executar(img, etapas, params, dados_originais=dados_originais)
     return saida.imagem, saida.relatorio
