@@ -17,6 +17,7 @@ dev = ["semrastro[api]", "pytest>=8", "httpx2>=2; python_version >= '3.11'", "ht
 
 [project.scripts]
 semrastro = "semrastro.cli:main"
+semrastro-app = "semrastro.app:main"
 
 [build-system]
 requires = ["hatchling"]

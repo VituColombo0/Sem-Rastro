@@ -1,0 +1,42 @@
+# Sem-Rastro com Docker Compose.
+#   Leve (CPU, sem PyTorch):   docker compose up --build
+#   Completo com GPU NVIDIA:   docker compose --profile gpu up --build semrastro-gpu
+# A GPU exige o NVIDIA Container Toolkit no host.
+# Defina SEMRASTRO_TOKEN (ex.: num arquivo .env ao lado deste) ou um token será gerado no log.
+services:
+  semrastro:
+    build:
+      context: .
+      args:
+        EXTRAS: "api"
+    image: semrastro:leve
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      SEMRASTRO_TOKEN: ${SEMRASTRO_TOKEN:-}
+    restart: unless-stopped
+
+  semrastro-gpu:
+    profiles: ["gpu"]
+    build:
+      context: .
+      args:
+        EXTRAS: "api completo"
+    image: semrastro:completo
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      SEMRASTRO_TOKEN: ${SEMRASTRO_TOKEN:-}
+    volumes:
+      - modelos:/home/semrastro/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  modelos:

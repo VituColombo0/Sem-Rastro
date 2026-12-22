@@ -1,0 +1,18 @@
+# Só o necessário para instalar e rodar: pyproject.toml, uv.lock e semrastro/.
+.git
+.venv
+dados
+bateria
+docs
+notebooks
+tests
+scripts
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+dist
+*.egg-info
+Dockerfile
+docker-compose.yml
+.env
