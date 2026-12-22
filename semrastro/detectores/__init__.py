@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 
-from ..imagens import MAX_LADO, MAX_PIXELS
+from ..imagens import FORMATOS, MAX_LADO, MAX_PIXELS
 
 REV_CLASSIF = "c7e223baf11bc40528af364ba7bdea030ef42f9e"
 
@@ -146,6 +146,8 @@ _RE_CREATOR = re.compile(rb"CreatorTool\s*(?:=\s*[\"']([^\"'<]*)[\"']|>([^<]*)<)
 _TAGS_TIFF = frozenset({270, 271, 272, 305, 306, 315, 33432, 34665, 34853})
 _MAX_BLOCOS = 4096
 _MAX_TEXTO = 200
+# Total descomprimido por arquivo, somando todos os blocos de texto PNG.
+_ORCAMENTO_ZLIB = 8 * 1024**2
 
 
 def detectar_mime(dados: bytes) -> str | None:
@@ -182,13 +184,20 @@ def _texto(valor) -> str | None:
     return limpo[:_MAX_TEXTO] or None
 
 
-def _inflar(dados: bytes, limite: int = 4 * 1024**2) -> bytes | None:
+def _inflar(dados: bytes, achados: dict) -> bytes | None:
+    """Descomprime gastando do orçamento do arquivo; bloco que estoura devolve None."""
+    limite = achados["orcamento"]
+    if limite <= 0:
+        return None
     try:
         fluxo = zlib.decompressobj()
         saida = fluxo.decompress(dados, limite)
-        return None if fluxo.unconsumed_tail else saida
     except zlib.error:
         return None
+    # Conta o que foi descomprimido mesmo quando o bloco é descartado: muitos blocos
+    # pequenos que inflam para megabytes não podem somar gigabytes na memória.
+    achados["orcamento"] -= len(saida)
+    return None if fluxo.unconsumed_tail else saida
 
 
 def _blocos_png(dados: bytes, achados: dict) -> None:
@@ -207,15 +216,17 @@ def _blocos_png(dados: bytes, achados: dict) -> None:
                 continue
             nome = _TEXTO_PNG.get(chave.lower(), chave)
             achados["nomes"].add(nome)
+            if nome != "xmp" and chave.lower() != "software":
+                continue  # o conteúdo dos demais blocos de texto não é usado
             valor = None
             if tipo == b"tEXt":
                 valor = resto
             elif tipo == b"zTXt" and resto[:1] == b"\x00":
-                valor = _inflar(resto[1:])
+                valor = _inflar(resto[1:], achados)
             elif tipo == b"iTXt" and len(resto) >= 2:
                 partes = resto[2:].split(b"\x00", 2)
                 if len(partes) == 3:
-                    valor = _inflar(partes[2]) if resto[0] else partes[2]
+                    valor = _inflar(partes[2], achados) if resto[0] else partes[2]
             if valor is None:
                 continue
             if nome == "xmp":
@@ -295,7 +306,9 @@ def _blocos_webp(dados: bytes, achados: dict) -> None:
 
 def _blocos_pil(dados: bytes, achados: dict) -> None:
     """HEIC, TIFF e demais formatos: só cabeçalhos, sem decodificar pixels."""
-    with Image.open(io.BytesIO(dados)) as img:
+    # Mesmos formatos aceitos pela API e pela CLI: bytes enviados não passam por
+    # todos os decodificadores do Pillow.
+    with Image.open(io.BytesIO(dados), formats=FORMATOS) as img:
         info = img.info
         if info.get("exif"):
             achados["nomes"].add("exif")
@@ -424,7 +437,7 @@ def proveniencia(dados: bytes, mime: str | None = None) -> dict:
             resultado["c2pa"], resultado["estado"] = leitura["c2pa"], leitura["estado"]
             resultado.update(_resumo_manifesto(armazem))
 
-        achados = {"nomes": set(), "exif": [], "xmp": []}
+        achados = {"nomes": set(), "exif": [], "xmp": [], "orcamento": _ORCAMENTO_ZLIB}
         legivel = True
         try:
             if detectado == "image/png":

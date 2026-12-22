@@ -411,3 +411,35 @@ def test_zlib_bomba_em_itxt_nao_explode():
     dados = dados[:33] + bloco + dados[33:]
     r = D.proveniencia(dados)
     assert "xmp" in r["metadados"] and r["tipo_fonte"] is None
+
+
+def test_muitos_blocos_comprimidos_respeitam_orcamento_total():
+    import tracemalloc
+
+    # Cada iTXt tem ~4 KB e infla para quase 4 MB: sem orçamento por arquivo, 30
+    # blocos somavam 120 MB na memória (e um upload de 12 MB passava de 20 GB).
+    comp = zlib.compress(b"A" * (4 * 1024**2 - 100), 9)
+    corpo = b"XML:com.adobe.xmp\x00\x01\x00\x00\x00" + comp
+    bloco = (
+        len(corpo).to_bytes(4, "big")
+        + b"iTXt"
+        + corpo
+        + zlib.crc32(b"iTXt" + corpo).to_bytes(4, "big")
+    )
+    dados = png()
+    dados = dados[:33] + bloco * 30 + dados[33:]
+    tracemalloc.start()
+    try:
+        r = D.proveniencia(dados)
+        _, pico = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert r["estado"] == "nao_detectado" and r["metadados"] == ["xmp"]
+    assert pico < 40 * 1024**2
+
+
+def test_formato_fora_da_lista_nao_e_aberto():
+    b = BytesIO()
+    Image.new("RGB", (8, 8)).save(b, "PCX")
+    r = D.proveniencia(b.getvalue())
+    assert r["estado"] == "erro" and r["metadados"] == []
