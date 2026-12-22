@@ -6,6 +6,8 @@
 # torch em CPU (~220 MB, em vez de ~3 GB das rodas CUDA do PyPI),
 # invisible-watermark, PyWavelets e OpenCV headless (sem libGL). As versões
 # desses complementos vêm do próprio uv.lock, via "uv export".
+# O pypdf (PDF do semrastro-meta) já vem pela extra dev (api,meta); o ffmpeg dos
+# testes de vídeo e áudio é instalado pelo apt quando o runner não o tiver.
 name: Testes
 
 on:
@@ -69,6 +71,16 @@ jobs:
           uv pip install --constraint "$RUNNER_TEMP/restricoes.txt" --no-deps \
             invisible-watermark pywavelets "opencv-python-headless==$opencv"
           uv run --no-sync python -c "import torch, cv2, imwatermark; print('torch', torch.__version__, '| cuda:', torch.cuda.is_available(), '| opencv', cv2.__version__)"
+
+      # Os testes de vídeo e áudio (semrastro-meta) geram arquivos com o ffmpeg e pulam
+      # sem ele. O runner ubuntu-latest não garante ffmpeg/ffprobe: instala do apt se faltar.
+      - name: ffmpeg para os testes de vídeo e áudio
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -version | head -n 1
 
       - name: Pytest
         run: uv run --no-sync pytest -q -rs
