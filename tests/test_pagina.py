@@ -45,7 +45,7 @@ def test_resultado_por_arquivo(pagina):
         "Baixar PNG",
         "Baixar relatório",
         "Relatório completo (JSON)",
-        "'-limpo.png'",
+        "'imagem-'+String(n).padStart(3,'0')+'.png'",
         "class:'comparador'",
         "type:'range'",
         "proveniencia_original",

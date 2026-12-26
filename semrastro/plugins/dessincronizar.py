@@ -6,6 +6,10 @@ original) desalinha a leitura sem mudar o que se vê. Os valores são sorteados
 a partir do conteúdo da própria imagem, então a mesma entrada gera a mesma
 saída, mas quem só tem a saída não sabe qual transformação desfazer. O
 relatório não registra os valores sorteados pelo mesmo motivo.
+
+O zoom sorteado é só um piso. Em imagens largas ou altas a rotação expõe os
+cantos, então o zoom sobe até a janela girada caber inteira na entrada, e o
+relatório conta os pixels de preenchimento que sobrarem (o esperado é zero).
 """
 
 import math
@@ -17,11 +21,36 @@ from PIL import Image
 
 from . import Plugin, Resultado, registrar
 
+MARGEM = 1.0  # folga, em pixels, para o filtro bicúbico não ler fora da entrada
+ZOOM_TETO = 1.2  # acima disso o ângulo diminui em vez de o zoom crescer
+
+
+def zoom_minimo(w, h, angulo, dx, dy):
+    """Menor zoom com que a saída girada e deslocada fica dentro da entrada.
+
+    Cada canto da saída volta para a entrada em (w/2·cos θ + h/2·sen θ)/zoom + |dx|
+    na horizontal (e o simétrico na vertical). Exigir que isso caiba em w/2, com a
+    margem do filtro, dá zoom ≥ (w·cos θ + h·sen θ)/(w − 2·(|dx| + margem)). Em
+    proporção 1:1 fica perto de cos θ + sen θ; em geral cresce com max(w/h, h/w).
+    """
+    t = abs(math.radians(angulo))
+    cos, sen = math.cos(t), math.sin(t)
+    zx = (w * cos + h * sen) / (w - 2 * (abs(dx) + MARGEM))
+    zy = (h * cos + w * sen) / (h - 2 * (abs(dy) + MARGEM))
+    return max(zx, zy)
+
+
+def angulo_maximo(w, h, dx, dy):
+    """Maior ângulo, em graus, que cabe em ZOOM_TETO (usa cos θ = 1, a favor da cobertura)."""
+    largura, altura = w - 2 * (abs(dx) + MARGEM), h - 2 * (abs(dy) + MARGEM)
+    sen = min((ZOOM_TETO * largura - w) / h, (ZOOM_TETO * altura - h) / w)
+    return math.degrees(math.asin(min(1.0, max(0.0, sen))))
+
 
 @registrar
 class Dessincronizar(Plugin):
     nome = "dessincronizar"
-    versao = "1.0.0"
+    versao = "1.1.0"
     parametros: ClassVar[dict] = {
         "angulo_min": 0.5,
         "angulo_max": 0.8,
@@ -36,6 +65,7 @@ class Dessincronizar(Plugin):
         "zoom_min": (1, 1.2),
         "zoom_max": (1, 1.2),
         "deslocamento_max": (0, 20),
+        "semente": (0, 2**63 - 1),
     }
 
     def _sorteio(self, img):
@@ -54,6 +84,14 @@ class Dessincronizar(Plugin):
         if min(w, h) < 64:
             return Resultado(img, {"aplicada": False, "motivo": "imagem_pequena"})
         angulo, zoom, dx, dy = self._sorteio(img)
+        ajustada = False
+        if zoom_minimo(w, h, angulo, dx, dy) > ZOOM_TETO:
+            # Proporções extremas (faixas, panorâmicas longas): limite o ângulo.
+            angulo = math.copysign(min(abs(angulo), angulo_maximo(w, h, dx, dy)), angulo)
+            ajustada = True
+        piso = zoom_minimo(w, h, angulo, dx, dy)
+        if zoom < piso:
+            zoom, ajustada = piso, True
         # Matriz inversa (saída -> entrada) em torno do centro, num único reamostramento.
         t = math.radians(angulo)
         cos, sen = math.cos(t) / zoom, math.sin(t) / zoom
@@ -63,7 +101,13 @@ class Dessincronizar(Plugin):
         f = cy - d * cx - e * cy + dy
         modo = img.mode
         base = img if modo in ("RGB", "RGBA", "L", "LA") else img.convert("RGBA")
-        saida = base.transform((w, h), Image.AFFINE, (a, b, c, d, e, f), resample=Image.BICUBIC)
+        matriz = (a, b, c, d, e, f)
+        saida = base.transform((w, h), Image.AFFINE, matriz, resample=Image.BICUBIC)
+        # A mesma transformação sobre uma máscara cheia mostra onde o Pillow preencheu.
+        mascara = Image.new("L", (w, h), 255).transform(
+            (w, h), Image.AFFINE, matriz, resample=Image.BICUBIC
+        )
+        preenchidos = int(np.count_nonzero(np.asarray(mascara) < 255))
         if saida.mode != modo and modo not in ("RGB", "RGBA", "L", "LA"):
             saida = saida.convert(modo)
         return Resultado(
@@ -73,5 +117,7 @@ class Dessincronizar(Plugin):
                 "faixa_angulo_graus": [self.params["angulo_min"], self.params["angulo_max"]],
                 "faixa_zoom": [self.params["zoom_min"], self.params["zoom_max"]],
                 "valores_registrados": False,
+                "cobertura_ajustada": ajustada,
+                "pixels_preenchidos": preenchidos,
             },
         )

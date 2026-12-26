@@ -106,7 +106,7 @@ class Cego(Plugin):
     parametros: ClassVar[dict] = {
         "modelo": Regeneracao.parametros["modelo"],
         "forca": 0.12,
-        "semente": 0,
+        "semente": None,  # sorteada e não registrada; inteiro para repetir
         "ssim_minimo": META_SSIM,
         "lpips_maximo": META_LPIPS,
     }

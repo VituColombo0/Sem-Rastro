@@ -1,5 +1,56 @@
 # Prova independente e fidelidade visual
 
+## Versão 0.6.0: auditoria e vídeo
+
+### Correções às versões anteriores
+
+A auditoria de 26/12/2026 reviu como as provas foram feitas. Os números abaixo continuam os medidos; o que muda é o que eles permitem concluir.
+
+- **Geometria reversível.** Os leitores das provas leem a imagem na posição em que ela chega. Um leitor que testa rotações e escalas da faixa publicada pode realinhar a marca. Isso foi medido, e a marca espectral volta a ser lida (tabela abaixo).
+- **Marca espectral não era desconhecida.** Ela orientou a criação da dessincronização na 0.4.0, avaliada nas mesmas fontes.
+- **As "20 fontes novas" da 0.4.0** já apareciam no histórico de calibração. Não são uma prova independente.
+- **DWT-DCT** tem só 6 entradas válidas, pouco para estimar uma taxa.
+- **Limiar de 85% dos bits** separa "lida" de "não lida". Ficar abaixo dele não prova ausência: um teste estatístico pode detectar a marca com menos bits.
+- **SSIM e LPIPS** comparam a saída com a imagem já girada e ampliada, não com o arquivo enviado.
+- **O ensaio com ChatGPT e Gemini** usa imagens da equipe que não estão no repositório, então terceiros não podem repeti-lo com os mesmos arquivos.
+
+### Leitor que desfaz a geometria
+
+Seis fotos de exemplo do scikit-image, recortadas em 512x512, receberam uma marca de 32 bits, passaram pelo modo completo na CPU (SSIM de 0,857 a 0,903, LPIPS até 0,069) e foram lidas em 3.169 combinações de ângulo, zoom e deslocamento da faixa publicada (`bateria/ressincronizar.py`). O limiar é o maior acerto obtido em seis imagens sem marca, processadas do mesmo jeito, contra 20 mensagens aleatórias cada.
+
+| Marca | Bits na posição original | Melhor leitura na busca | Limiar sem marca | Detectadas |
+|---|---:|---:|---:|---:|
+| Espalhamento espectral | 14 a 20 de 32 | 32 de 32 em todas | 29 | **6 de 6** |
+| DWT-DCT | 14 a 21 de 32 | 17 a 23 de 32 | 25 | 0 de 6 |
+
+A marca espectral, portanto, não é apagada: fica fora de posição. Um leitor comum não a encontra, mas quem conhece a chave da marca e testa as transformações a recupera por inteiro. As demais famílias da prova não foram medidas com esse leitor.
+
+### Foto editada por IA
+
+Doze arquivos que simulam fotos editadas por IA, com C2PA de teste, metadados de gerador e marcas inseridas, no modo completo (`python -m bateria.foto_editada`).
+
+| Medida | Resultado |
+|---|---:|
+| Arquivos sem C2PA, assinatura ou metadado na saída | 12 de 12 |
+| Marcas inseridas que o leitor ainda encontrou | 0 de 3 |
+| SSIM | 0,851 a 0,930 |
+| LPIPS | 0,072 a 0,095 |
+
+O modo rápido remove metadados e C2PA, mas não toca na marca d'água.
+
+### Vídeo
+
+Um clipe de 72 quadros em 960x540, marcado com Video Seal e PixelSeal (256 bits, limiar de detecção perto de 64% dos bits), processado numa RTX 5070 (`python -m bateria.video_seal`).
+
+| Marca | Bits antes | Bits depois | Sem marca, depois | SSIM | Tempo por quadro |
+|---|---:|---:|---:|---:|---:|
+| Video Seal | 100% | 55,5% | 49,2% | 0,868 | 0,40 s |
+| PixelSeal | 99,6% | 60,9% | 62,5% | 0,866 | 0,40 s |
+
+Vídeos sem marca leem entre 49% e 62% por acaso. Repetições com Video Seal deram 55,9%, 57,4%, 59,0% e 62,9%. Com `--suavizar`, 62,1%, 65,6% e 70,3%, ou seja, a marca volta a ser detectável. Só recomprimir (CRF 28) deixa 91%, e só mudar a geometria, 99%.
+
+Limites: um único clipe, dois detectores abertos e margem pequena até o limiar. SynthID para vídeo não tem leitor público. Marcas d'água de áudio não são tratadas.
+
 ## Versão 0.5.0: imagens reais do ChatGPT e do Gemini
 
 Ensaio de 22/12/2026, ponta a ponta pelo app web (`POST /limpar`), numa máquina com RTX 5070.
@@ -41,7 +92,7 @@ Com o modo cego da 0.3.12, a marca espectral sobreviveu em **20 de 20** imagens,
 
 ### Mudança
 
-O plugin `dessincronizar` gira a imagem entre 0,5° e 0,8°, amplia entre 2% e 3% e desloca até 1,5 pixel, num único reamostramento bicúbico, recortando de volta ao tamanho original. Os valores vêm de uma semente derivada dos pixels da entrada. A mesma entrada gera a mesma saída, e o relatório não grava os valores, para que não seja possível desfazer a transformação a partir da saída. O modo completo passou a ser `dessincronizar`, `cego`, `metadados`. O modo cego em si não mudou (0.3.12).
+O plugin `dessincronizar` gira a imagem entre 0,5° e 0,8°, amplia entre 2% e 3% (desde a 0.6.0, mais em imagens alongadas, e com ângulo menor acima de cerca de 14:1) e desloca até 1,5 pixel, num único reamostramento bicúbico, recortando de volta ao tamanho original. Os valores vêm de uma semente derivada dos pixels da entrada. A mesma entrada gera a mesma saída, e o relatório não grava os valores, para que não seja possível desfazer a transformação a partir da saída. O modo completo passou a ser `dessincronizar`, `cego`, `metadados`. O modo cego em si não mudou (0.3.12).
 
 SSIM e LPIPS do relatório comparam a saída com a referência já transformada, ou seja, medem a perda de conteúdo. A coluna "LPIPS contra a fonte" compara com o original sem alinhamento e inclui o efeito da geometria.
 
@@ -620,7 +671,7 @@ As entradas correspondem a nove imagens. A prova usa `gerada_025.png` com duas m
 | `gerada_000.png` | DWT | CPU e GPU | 0,893798 | 0,048396 | 0,893833 | 0,050709 |
 | `gerada_025.png` | DWT | CPU | 0,906429 | 0,048121 | 0,906722 | 0,050361 |
 
-A CLI e a API receberam as dez entradas com nomes diferentes e produziram os mesmos bytes da execução em GPU. Os hashes comparam as interfaces no mesmo dispositivo. A CPU e a GPU usam geradores e precisões diferentes. Mesmo com a mesma semente, os pixels podem variar.
+A CLI e a API receberam as dez entradas com nomes diferentes e produziram os mesmos bytes da execução em GPU. (Desde a 0.6.0 isso exige passar a mesma semente, porque o padrão é sorteado.) Os hashes comparam as interfaces no mesmo dispositivo. A CPU e a GPU usam geradores e precisões diferentes. Mesmo com a mesma semente, os pixels podem variar.
 
 ### Critério e ajuste
 

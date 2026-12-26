@@ -108,7 +108,8 @@ def test_sinal_isolado_reprova_sem_nova_tentativa(tmp_path, monkeypatch, complet
 def test_padrao_tem_ruido_e_metadados():
     img = Image.new("RGB", (40, 40), "white")
     assert [p.nome for p in planejar()] == ["ruido_camera", "metadados"]
-    assert executar(img).png == executar(img, "ruido_camera,metadados").png
+    fixa = {"ruido_camera": {"semente": 0}}  # sem semente o ruído muda a cada chamada
+    assert executar(img, None, fixa).png == executar(img, "ruido_camera,metadados", fixa).png
 
 
 def test_novo_lote_nao_sobrescreve(tmp_path, monkeypatch):

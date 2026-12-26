@@ -84,7 +84,10 @@ def test_rotacao_antes_do_ruido(formato):
     amostra.save(b, formato, exif=exif)
     with Image.open(b) as img:
         ref = ImageOps.exif_transpose(img)
-        assert executar(img, ["ruido_camera"]).png == executar(ref, ["ruido_camera"]).png
+        fixa = {"ruido_camera": {"semente": 0}}  # sem semente o ruído muda a cada chamada
+        assert (
+            executar(img, ["ruido_camera"], fixa).png == executar(ref, ["ruido_camera"], fixa).png
+        )
 
 
 @pytest.mark.parametrize("modo", ["RGBA", "LA", "P"])

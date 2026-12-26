@@ -22,7 +22,7 @@ def completo_simulado(monkeypatch):
 
 
 # Marcadores para testes que precisam de recursos ausentes na CI (GPU, modelos).
-# Hoje nenhum teste usa: a suíte inteira roda em CPU, sem rede e sem modelos.
+# Só tests/test_lpips_real.py usa `modelo`; o resto roda em CPU, sem rede e sem pesos.
 
 
 def pytest_configure(config):

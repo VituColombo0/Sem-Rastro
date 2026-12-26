@@ -1,6 +1,6 @@
 [project]
 name = "semrastro"
-version = "0.5.0"
+version = "0.6.0"
 description = "Processamento de imagens, verificação de metadados e avaliação de fidelidade"
 requires-python = ">=3.10"
 dependencies = [
@@ -20,6 +20,7 @@ dev = ["semrastro[api,meta]", "pytest>=8", "httpx2>=2; python_version >= '3.11'"
 semrastro = "semrastro.cli:main"
 semrastro-app = "semrastro.app:main"
 semrastro-meta = "semrastro.cli_meta:main"
+semrastro-video = "semrastro.video:main"
 
 [build-system]
 requires = ["hatchling"]

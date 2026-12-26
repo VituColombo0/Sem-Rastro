@@ -5,6 +5,51 @@ Todas as mudanças relevantes do Sem-Rastro ficam registradas aqui.
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto
 usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.6.0] - 2026-12-26
+
+Auditoria completa do projeto, com correções, e suporte a marcas d'água em vídeo.
+
+### Adicionado
+
+- `semrastro-video`: remove marcas d'água invisíveis de vídeo, quadro a quadro, com uma só
+  geometria e uma só semente por vídeo, e limpa os metadados da saída.
+- `--nomes-neutros` nos três comandos. Nomes que indicam um gerador (`ChatGPT Image...`)
+  são trocados mesmo sem a opção.
+- `semrastro-meta`: `--manter-legendas` e `--com-valores`.
+- Entradas MPO e HEIC com várias imagens (usa a principal) e HEIC de 10 bits.
+- Leitor que tenta desfazer a geometria (`bateria/ressincronizar.py`), com calibração em
+  imagens sem marca, e scripts para foto editada por IA e para Video Seal e PixelSeal.
+- Teste com a rede LPIPS real (marcador `modelo`).
+
+### Corrigido
+
+- Sementes de ruído e de difusão eram fixas e públicas; agora são sorteadas e não vão para
+  o relatório.
+- A dessincronização podia deixar cantos preenchidos em imagens alongadas; o zoom agora é
+  calculado por imagem e o relatório conta os pixels preenchidos.
+- A cor escondida sob pixels transparentes seguia para a saída.
+- Imagens em tons de cinza saíam em RGB no ruído leve.
+- HEIC malformado devolvia erro 500; agora devolve 422.
+- Office: imagens, vídeos e áudios embutidos, comentários, revisões, `customXml`, caminhos
+  locais e `rsid` mantinham rastros.
+- PDF: autor e datas de anotações, JavaScript e EXIF de JPEG embutido permaneciam.
+- Mídia: SEI do codificador em HEVC, etiquetas APEv2, ID3v1 e Lyrics3 e legendas com GPS
+  permaneciam. O arquivo final passa por uma busca de assinaturas binárias.
+
+### Alterado
+
+- O ZIP do app leva só as imagens, com nomes neutros; os relatórios têm botão próprio.
+- O relatório do `semrastro-meta` lista só os nomes dos campos, não os valores.
+- O app avisa quando `SEMRASTRO_HOSTS` tem nome externo sem `SEMRASTRO_TOKEN`.
+
+### Verificado
+
+- 613 testes passando.
+- 12 fotos editadas por IA no modo completo e um clipe com Video Seal e PixelSeal na GPU.
+- Limite encontrado: um leitor que testa rotações e escalas recupera a marca espectral em
+  6 de 6 imagens (DWT-DCT, em 0 de 6). As demais famílias não foram medidas assim.
+- Não testados: Windows e macOS, o Colab real, Docker com GPU.
+
 ## [0.5.0] - 2026-12-22
 
 ### Adicionado
@@ -55,13 +100,15 @@ usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Plugin `dessincronizar` no modo completo: microrrotação, zoom e deslocamento sorteados a
   partir do conteúdo, sem gravar os valores usados.
 - Prova com famílias de marca d'água fora da calibração: DWT-DCT e espalhamento espectral
-  (`bateria/espectro.py`), nunca usadas para ajustar o pipeline.
+  (`bateria/espectro.py`). *Correção (0.6.0): a espectral orientou a escolha da
+  dessincronização, então não era uma marca desconhecida.*
 
 ### Alterado
 
 - A prova separa as reprovações causadas apenas por alarme falso do leitor.
 - Resultado registrado: marca inserida removida em 106 de 106 entradas válidas, em seis
-  famílias.
+  famílias. *Correção (0.6.0): vale para leitores que não tentam desfazer a geometria; ver
+  a avaliação.*
 
 ## [0.3.0] a [0.3.12] - 2026-12-20 a 2026-12-21
 

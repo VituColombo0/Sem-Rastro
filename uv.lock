@@ -4715,7 +4715,7 @@ wheels = [
 
 [[package]]
 name = "semrastro"
-version = "0.5.0"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "c2pa-python" },

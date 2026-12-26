@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from PIL import Image
 
 from . import detectores
-from .imagens import normalizar, validar
+from .imagens import bits_originais, normalizar, secundarias, validar
 from .percepcao import META_SSIM, REDE, atende_metas, lpips
 from .plugins import carregar_todos
 
@@ -85,6 +85,8 @@ def executar(
     plano = planejar(etapas, params)
     validar(img)
     antes = detectores.metadados(img)
+    descartadas = secundarias(img)
+    bits = bits_originais(img)
     referencia = normalizar(img)
     atual = referencia
     rel = {
@@ -96,10 +98,17 @@ def executar(
             "perfil_convertido": bool(img.info.get("icc_profile")),
         },
     }
+    if descartadas:
+        # MPO e HEIF: só a imagem principal segue. Prévias e mapas de ganho (que
+        # podem guardar a foto antes da edição) não chegam à saída.
+        rel["referencia"]["imagens_secundarias_descartadas"] = descartadas
+    if bits > 8:
+        rel["referencia"]["bits_originais"] = bits
     if dados_originais is not None:
         # Lido do arquivo como chegou: o objeto PIL já não carrega C2PA nem todos os blocos.
         rel["proveniencia_original"] = detectores.proveniencia(dados_originais)
     verificado = None
+    preenchidos = 0
     for plugin in plano:
         nome = plugin.nome
         if atual.mode == "I;16" and nome != "metadados":
@@ -115,6 +124,10 @@ def executar(
             # o conteúdo contra a referência já alinhada à nova geometria.
             referencia = resultado.imagem
             rel["referencia"]["geometria_alterada"] = True
+            # A troca de referência não pode esconder cantos preenchidos pela
+            # transformação: eles reprovam a qualidade mesmo com SSIM 1,0.
+            preenchidos = resultado.relatorio.get("pixels_preenchidos", 0)
+            rel["referencia"]["pixels_preenchidos"] = preenchidos
         if alfa is not None and "A" not in resultado.imagem.getbands():
             resultado.imagem.putalpha(alfa)
         atual = resultado.imagem
@@ -131,6 +144,8 @@ def executar(
     q = rel["qualidade"]
     q["meta_ssim"] = META_SSIM
     q["atingiu_meta"] = None if q["ssim"] is None else q["ssim"] > META_SSIM
+    if preenchidos:
+        q["atingiu_meta"] = False
     rel["estado"] = "qualidade_abaixo_meta" if q["atingiu_meta"] is False else "ok"
     rel["trustmark_final"] = {"estado": "nao_executado", "motivo": "nao_solicitado"}
     rel["dwt_final"] = {"estado": "nao_executado", "motivo": "nao_solicitado"}
@@ -146,7 +161,9 @@ def executar(
             )
             medicao = detectores.medir_trustmark(final)
             dwt = detectores.medir_dwt(final)
-        q["atingiu_meta"] = atende_metas(q["ssim"], q["lpips"], q["meta_ssim"], q["meta_lpips"])
+        q["atingiu_meta"] = not preenchidos and atende_metas(
+            q["ssim"], q["lpips"], q["meta_ssim"], q["meta_lpips"]
+        )
         rel["trustmark_final"] = medicao
         rel["dwt_final"] = dwt
         rel["remocao_confirmada"] = None

@@ -27,7 +27,5 @@ def test_primeira_separada_e_destino_novo(tmp_path):
     tempos = resumo_tempo([{"segundos": x} for x in [100, 1, 2, 3]])
     assert tempos["mediana_s"] == 2 and tempos["p95_s"] < 4
     img = Image.new("RGB", (40, 32))
-    assert (
-        medir(img, "ruido_camera")[1]["saida_sha256"]
-        == medir(img, "ruido_camera")[1]["saida_sha256"]
-    )
+    # ruido_camera sorteia a semente a cada chamada; metadados é determinístico.
+    assert medir(img, "metadados")[1]["saida_sha256"] == medir(img, "metadados")[1]["saida_sha256"]

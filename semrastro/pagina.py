@@ -131,8 +131,10 @@ footer{color:var(--sub);font-size:12.5px;text-align:center;margin-top:28px;line-
 </div>
 <div class="linha">
 <button type="button" id="zip" class="primario" disabled>Baixar todas (.zip)</button>
+<button type="button" id="zip-relatorios" disabled title="Contêm a proveniência original: não compartilhe junto com as imagens">Baixar relatórios (.zip)</button>
 <button type="button" id="limpar-lista" disabled>Limpar lista</button>
 </div>
+<p class="msg sub" id="aviso-relatorios">O ZIP das imagens leva só os PNGs, com nomes neutros (imagem-001.png…), porque o nome original também pode denunciar o gerador. Os relatórios ficam num ZIP à parte: eles contêm a proveniência original (assinante, gerador, se a imagem foi gerada por IA). Não os compartilhe junto com as imagens.</p>
 </section>
 
 <div id="anuncio" class="oculto" aria-live="polite" aria-atomic="true"></div>
@@ -168,10 +170,25 @@ const anunciar=t=>{$('#anuncio').textContent=t};
 const tamanho=b=>b<1024?b+' B':b<1048576?Math.round(b/1024)+' KB':(b/1048576).toFixed(1)+' MB';
 const num=(x,d=3)=>x==null||isNaN(x)?'—':Number(x).toFixed(d);
 const texto=v=>v==null?'':typeof v==='object'?String(v.nome||v.name||v.titulo||JSON.stringify(v)):String(v);
-/* Nome vem do arquivo do usuário: sem barras, controles nem ponto inicial, para o ZIP
-   não ter entradas que saem da pasta ao ser extraído (zip slip). */
+/* início: nomes e conteúdo dos ZIPs */
+/* Defesa extra para nomes de entrada do ZIP: sem barras, controles nem ponto inicial,
+   para não haver entradas que saem da pasta ao ser extraído (zip slip). */
 const base=n=>{n=String(n).replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g,'_').replace(/^[.\s]+/,'');const i=n.lastIndexOf('.');return(i>0?n.slice(0,i):n)||'imagem'};
-const nomeSaida=n=>base(n)+'-limpo.png';
+/* O nome original também é rastro ("ChatGPT Image…", "Gemini_Generated_Image…"):
+   a saída recebe um nome neutro, sem o original nem sufixo que anuncie a limpeza. */
+const nomeSaida=n=>'imagem-'+String(n).padStart(3,'0')+'.png';
+const nomeRelatorio=it=>base(it.saida)+'-relatorio.json';
+/* Imagens e relatórios nunca vão no mesmo ZIP: o relatório traz a proveniência original. */
+function arquivosZip(lista,relatorios){
+  const usados=new Set(),arqs=[],enc=new TextEncoder();
+  const unico=n=>{let k=n,i=2;while(usados.has(k))k=n.replace(/(\.[^./]+)?$/,'-'+(i++)+'$1');usados.add(k);return k};
+  for(const it of lista){
+    if(relatorios&&it.rel)arqs.push({nome:unico(nomeRelatorio(it)),dados:enc.encode(JSON.stringify(it.rel,null,2))});
+    else if(!relatorios&&it.png)arqs.push({nome:unico(base(it.saida)+'.png'),dados:it.png});
+  }
+  return arqs;
+}
+/* fim: nomes e conteúdo dos ZIPs */
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
 const carimbo=()=>new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
 
@@ -222,7 +239,7 @@ function adicionar(lista){
 function criar(f){
   const id='i'+(++seq);
   const it={id,arquivo:f,nome:f.name||('imagem-'+seq+'.png'),estado:'aguardando',tentativas:0,r:{}};
-  it.saida=nomeSaida(it.nome);
+  it.saida=nomeSaida(seq);
   it.urlOriginal=URL.createObjectURL(f);
   const r=it.r;
   r.miniA=el('img',{alt:'Original',src:it.urlOriginal,decoding:'async'});
@@ -262,7 +279,7 @@ function barra(it,pct){
 function acoes(it){
   const A=it.r.acoes;A.replaceChildren();
   if(it.urlLimpa)A.append(el('a',{class:'botao primario',href:it.urlLimpa,download:it.saida,text:'Baixar PNG'}));
-  if(it.rel)A.append(el('button',{type:'button',text:'Baixar relatório',onclick:()=>baixar(new Blob([JSON.stringify(it.rel,null,2)],{type:'application/json'}),base(it.nome)+'-relatorio.json')}));
+  if(it.rel)A.append(el('button',{type:'button',text:'Baixar relatório',title:'Contém a proveniência original da imagem',onclick:()=>baixar(new Blob([JSON.stringify(it.rel,null,2)],{type:'application/json'}),nomeRelatorio(it))}));
   if(it.estado==='pronto'||(it.estado==='erro'&&it.arquivo.size<=limiteBytes))
     A.append(el('button',{type:'button',text:it.estado==='erro'?'Tentar de novo':'Processar de novo',title:'Usa o modo selecionado agora',onclick:()=>{it.tentativas=0;definir(it,'aguardando','aguardando','Aguardando');processar()}}));
   if(it.estado!=='processando')A.append(el('button',{type:'button',text:'Remover',onclick:()=>remover(it)}));
@@ -274,7 +291,7 @@ function remover(it){
   URL.revokeObjectURL(it.urlOriginal);if(it.urlLimpa)URL.revokeObjectURL(it.urlLimpa);
   it.card.remove();resumo();
 }
-$('#limpar-lista').addEventListener('click',()=>{for(const it of [...itens])remover(it);$('#aviso-entrada').textContent=''});
+$('#limpar-lista').addEventListener('click',()=>{for(const it of [...itens])remover(it);if(!itens.length)seq=0;$('#aviso-entrada').textContent=''});
 
 function resumo(){
   const total=itens.length,prontos=itens.filter(i=>i.estado==='pronto').length,erros=itens.filter(i=>i.estado==='erro').length,feitos=prontos+erros;
@@ -282,6 +299,7 @@ function resumo(){
   $('#bloco-progresso').hidden=!total;
   $('#resumo').textContent=total?feitos+' de '+total+' concluída(s) · '+prontos+' pronta(s)'+(erros?' · '+erros+' com erro':''):'';
   $('#zip').disabled=!itens.some(i=>i.png);
+  $('#zip-relatorios').disabled=!itens.some(i=>i.rel);
   $('#limpar-lista').disabled=!total;
 }
 
@@ -482,17 +500,15 @@ function baixar(blob,nome){
   const u=URL.createObjectURL(blob),a=el('a',{href:u,download:nome,hidden:true});
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
 }
-$('#zip').addEventListener('click',()=>{
-  const usados=new Set(),arqs=[],enc=new TextEncoder();
-  const unico=n=>{let k=n,i=2;while(usados.has(k))k=n.replace(/(\.[^./]+)?$/,'-'+(i++)+'$1');usados.add(k);return k};
-  for(const it of itens)if(it.png){
-    arqs.push({nome:unico(it.saida),dados:it.png});
-    arqs.push({nome:unico('relatorios/'+base(it.nome)+'-relatorio.json'),dados:enc.encode(JSON.stringify(it.rel,null,2))});
-  }
+function baixarZip(relatorios){
+  const arqs=arquivosZip(itens,relatorios);
   if(!arqs.length)return;
-  try{baixar(zip(arqs),'sem-rastro-'+carimbo()+'.zip');anunciar('ZIP gerado com '+(arqs.length/2)+' imagem(ns).')}
+  const tipo=relatorios?'relatorios':'imagens';
+  try{baixar(zip(arqs),tipo+'-'+carimbo()+'.zip');anunciar('ZIP gerado com '+arqs.length+(relatorios?' relatório(s).':' imagem(ns).'))}
   catch(err){$('#aviso-entrada').textContent='Não foi possível gerar o ZIP: '+err.message}
-});
+}
+$('#zip').addEventListener('click',()=>baixarZip(false));
+$('#zip-relatorios').addEventListener('click',()=>baixarZip(true));
 })();
 </script>
 </body>

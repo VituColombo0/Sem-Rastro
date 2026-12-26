@@ -40,9 +40,13 @@ class Plugin:
             if tipo is float and type(valor) in (float, int):
                 if not isfinite(valor):
                     raise ValueError(f"{chave} precisa ser finito")
+            elif padrao is None:
+                # Opcional sem valor padrão (ex.: semente): aceita None ou inteiro.
+                if valor is not None and type(valor) is not int:
+                    raise ValueError(f"Tipo inválido para {chave}")
             elif type(valor) is not tipo:
                 raise ValueError(f"Tipo inválido para {chave}")
-            if chave in self.limites:
+            if chave in self.limites and valor is not None:
                 minimo, maximo = self.limites[chave]
                 if not minimo <= valor <= maximo:
                     raise ValueError(f"{chave} deve estar entre {minimo} e {maximo}")

@@ -2,11 +2,19 @@
 
 ## Modos e formatos
 
-O padrão aplica ruído leve com semente 0 e remove os metadados no fim. A etapa `metadados` isolada preserva os pixels da referência, que já inclui a rotação da câmera e a conversão de perfil para sRGB. Com `--completo`, a CLI ativa `dessincronizar,cego,metadados`, as mesmas etapas do modo completo da página. Na API, um `POST /limpar` sem o campo `etapas` usa o padrão `ruido_camera,metadados`. Os nomes antigos `verificado` e `garantido` são aliases de `cego`.
+O padrão aplica ruído leve com semente sorteada e remove os metadados no fim. A etapa `metadados` isolada preserva os pixels da referência, que já inclui a rotação da câmera e a conversão de perfil para sRGB. Com `--completo`, a CLI ativa `dessincronizar,cego,metadados`, as mesmas etapas do modo completo da página. Na API, um `POST /limpar` sem o campo `etapas` usa o padrão `ruido_camera,metadados`. Os nomes antigos `verificado` e `garantido` são aliases de `cego`.
 
 O programa aceita entradas estáticas JPEG, PNG, WebP, HEIC, HEIF, TIFF, BMP e GIF. Para documentos com várias páginas ou animações, exporte cada quadro separadamente. A CLI aceita até 24 milhões de pixels e lado máximo de 16.384. O processamento visual precisa de dados de oito bits. O modo de metadados também aceita cinza de 16 bits sem perfil ou transparência. O redimensionamento interno da difusão precisa deixar pelo menos oito pixels em cada lado. O canal alfa é preservado. O SSIM considera alfa quando presente e o LPIPS mede RGB.
 
 A entrada e a saída não podem se sobrepor. A gravação exige um sistema de arquivos com suporte a links físicos. O percurso conserva subpastas e extensões de origem, por exemplo, `a/foto.jpg.png` e `b/foto.png`. O programa recusa colisões antes de iniciar o lote. Use `--novo-lote` para processar de novo sem trocar o diretório principal. A CLI recusa um link simbólico como destino e exige a criação exclusiva da nova subpasta.
+
+### Sementes
+
+As etapas `ruido_camera`, `regeneracao` e `cego` sorteiam uma semente secreta a cada execução, e o relatório mostra `semente: null`. Com uma semente fixa e pública, quem conhece o programa poderia recriar o ruído. A mesma entrada gera, portanto, saídas diferentes. Para repetir um ensaio, passe a semente em `parametros`, por exemplo `{"cego": {"semente": 7}}` ou `{"ruido_camera": {"semente": 7}}`, em `semrastro.pipeline.executar`.
+
+### Nomes de arquivo
+
+O nome também é rastro. Na CLI, arquivos com nome de gerador (como `ChatGPT Image....png`) saem como `imagem-0001.png`; `--nomes-neutros` troca todos. O `semrastro-meta` e o `semrastro-video` fazem o mesmo com `arquivo-0001.ext` e `video-0001.mp4`, inclusive em nomes de pasta. No app, os downloads são `imagem-001.png` e o ZIP traz só as imagens; os relatórios têm um botão próprio. `relatorio.json` e `resumo.json` guardam os nomes originais e a proveniência: entregue só as imagens.
 
 ## Limites do modo completo
 
@@ -44,6 +52,29 @@ O programa mantém a proposta anterior se o SSIM não subir, se o LPIPS não cai
 
 O campo `peso` é nulo na composição multiescala e só se aplica à interpolação uniforme. Consulte o [protocolo de avaliação](avaliacao.md) para a comparação com a versão anterior.
 
+## Vídeo
+
+O `semrastro-video` decodifica o vídeo quadro a quadro com o ffmpeg, sem guardá-lo inteiro na memória, e aplica a cada quadro a mesma dessincronização geométrica e a mesma semente de difusão, sorteadas uma vez por vídeo. O resultado é codificado em H.264 (CRF 18) com áudio AAC e passa pela limpeza de metadados.
+
+- A regeneração usa força 0,2 e lado máximo de 1.024 pixels. Vídeos maiores saem reduzidos.
+- O limite padrão é de 600 segundos, conferido também na contagem de quadros. `--max-duracao` altera.
+- `--suavizar` diminui a cintilação em áreas paradas, mas a marca volta a ser legível nas medições. Fica desligado por padrão.
+- O áudio só é recodificado. Marcas d'água de áudio não são tratadas.
+- Vídeos HDR ou de 10 bits saem em 8 bits BT.709, sem mapeamento de tons. Legendas são descartadas.
+- O SSIM do relatório compara cada quadro com a referência já dessincronizada, antes da compressão.
+
+Os números estão na [avaliação](avaliacao.md#versão-060-auditoria-e-vídeo).
+
+## Vídeo, áudio e documentos sem tocar no conteúdo
+
+O `semrastro-meta` também limpa o que fica dentro dos arquivos:
+
+- **Office:** aceita as revisões controladas (inserções ficam, exclusões somem), remove comentários, autores, `rsid`, `customXml`, caminhos locais e modelos anexados, e limpa imagens, vídeos e áudios embutidos.
+- **PDF:** remove Info, XMP, PieceInfo, autor e datas das anotações, JavaScript e o EXIF de JPEGs embutidos, sem recomprimir as imagens. O texto das anotações continua.
+- **Mídia:** remove SEI do codificador (também em `hvcC`), etiquetas APEv2, ID3v1 e Lyrics3 no fim do MP3 e, por padrão, as legendas, onde drones e câmeras gravam GPS. `--manter-legendas` preserva as faixas.
+
+Depois de gravar, o programa procura assinaturas binárias de C2PA, EXIF, XMP e codificador no arquivo final. Se alguma sobrar, `ok` é falso e o comando termina com código 1. O relatório lista só os nomes dos campos removidos; `--com-valores` inclui o conteúdo.
+
 ## Leitura do resultado
 
 `arquivo_final.limpo` se refere à estrutura do PNG. A verificação confere assinatura, dimensão decodificável, CRC, blocos IHDR, IDAT e IEND, metadados e presença de manifesto C2PA. Não autentica a assinatura de uma credencial. Quando os pixels coincidem, o PSNR é nulo e `pixels_identicos` vale verdadeiro. Imagens com lado menor que três não têm SSIM calculado.
@@ -76,7 +107,7 @@ Use um processo por GPU. Cada processo recebe até três trabalhos, executa um p
 
 ## Segurança da API local
 
-- **Sem token**, a API só responde a nomes de host locais (`localhost`, `127.0.0.1`, `::1`, `*.localhost`) e aos nomes listados em `SEMRASTRO_HOSTS`, separados por vírgula. Isso bloqueia o DNS rebinding. No Google Colab (variável `COLAB_RELEASE_TAG`) a checagem de host é desligada, porque o Host é o do proxy do Colab; por isso o notebook sempre cria um token próprio da sessão. Um `*` em `SEMRASTRO_HOSTS` também desliga a checagem e só deve ser usado junto com `SEMRASTRO_TOKEN`. Sem token, o `POST /limpar` continua aceitando só clientes `127.0.0.1` ou `::1`, mesmo com nomes extras em `SEMRASTRO_HOSTS`.
+- **Sem token**, a API só responde a nomes de host locais (`localhost`, `127.0.0.1`, `::1`, `*.localhost`) e aos nomes listados em `SEMRASTRO_HOSTS`, separados por vírgula. Isso bloqueia o DNS rebinding. No Google Colab (variável `COLAB_RELEASE_TAG`) a checagem de host é desligada, porque o Host é o do proxy do Colab; por isso o notebook sempre cria um token próprio da sessão. Um `*` em `SEMRASTRO_HOSTS` também desliga a checagem e só deve ser usado junto com `SEMRASTRO_TOKEN`. Sem token, o `POST /limpar` continua aceitando só clientes `127.0.0.1` ou `::1`, mesmo com nomes extras em `SEMRASTRO_HOSTS`. Atrás de um proxy reverso ou túnel, todos os clientes chegam como `127.0.0.1`: nesse caso defina sempre `SEMRASTRO_TOKEN`.
 - **Envios de outros sites** são recusados com 403: `POST` com `Sec-Fetch-Site` diferente de `same-origin`/`none` ou, em navegadores que não mandam esse cabeçalho, com `Origin` diferente do host (inclusive `Origin: null`). Isso impede que uma página aberta no navegador mande imagens para a API local (CSRF).
 - **Com `SEMRASTRO_TOKEN`**, todo envio exige `Authorization: Bearer <token>`, e vale a cota de 30 envios por minuto. A página repete o envio sozinha quando recebe 429.
 - A página é servida com `Content-Security-Policy` restrita (script embutido só por hash, `connect-src 'self'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` e `Cross-Origin-Resource-Policy: same-origin`. Todo texto vindo do usuário ou do arquivo é inserido como texto, nunca como HTML.

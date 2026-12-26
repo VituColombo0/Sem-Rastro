@@ -2,8 +2,9 @@
 
 ENTRADA é um arquivo ou uma pasta (percorrida recursivamente; o tipo é reconhecido pelo
 conteúdo). SAIDA é uma pasta nova ou vazia, fora da entrada: nada é sobrescrito. Os
-arquivos limpos mantêm o nome e a estrutura de pastas, e SAIDA/relatorio.json lista,
-para cada um, o que foi removido e o que sobrou na releitura.
+arquivos limpos mantêm o nome e a estrutura de pastas, exceto quando o nome indica um
+gerador de IA (vira arquivo-0001.ext). SAIDA/relatorio.json lista, para cada um, os campos
+removidos e o que sobrou na releitura; ele guarda os nomes originais: não o distribua.
 """
 
 import argparse
@@ -11,9 +12,43 @@ import sys
 from pathlib import Path
 
 from .arquivos import publicar_json
+from .cli import indicio_ia
 from .outros_formatos import detectar_tipo, limpar_arquivo
 
 RELATORIO = "relatorio.json"
+
+
+def nomear(relativos, prefixo: str, neutros: bool = False) -> list[Path]:
+    """Nome de saída de cada arquivo do lote, na mesma ordem.
+
+    Mantém o caminho relativo, exceto se ele indicar um gerador de IA: aí a parte que
+    indica é trocada (arquivo por ``prefixo-0001.ext``, pasta por ``pasta-0001``). Com
+    ``neutros``, todos viram ``prefixo-0001.ext`` na raiz da saída.
+    """
+    relativos = [Path(r) for r in relativos]
+    if neutros:
+        return [Path(f"{prefixo}-{i:04d}{r.suffix}") for i, r in enumerate(relativos, 1)]
+    ocupados = {str(r).lower() for r in relativos}
+    pastas, saida = {}, []
+    for i, rel in enumerate(relativos, 1):
+        partes = []
+        for n, parte in enumerate(rel.parts[:-1], 1):
+            original = Path(*rel.parts[:n])
+            if indicio_ia(parte):
+                parte = pastas.setdefault(original, f"pasta-{len(pastas) + 1:04d}")
+            partes.append(parte)
+        nome = rel.name
+        if indicio_ia(nome):
+            nome = f"{prefixo}-{i:04d}{rel.suffix}"
+        novo = Path(*partes, nome)
+        if novo != rel:
+            k = i
+            while str(novo).lower() in ocupados:
+                k += len(relativos)
+                novo = Path(*partes, f"{prefixo}-{k:04d}{rel.suffix}")
+            ocupados.add(str(novo).lower())
+        saida.append(novo)
+    return saida
 
 
 def planejar(entrada: Path, saida: Path):
@@ -98,6 +133,21 @@ def main(argv=None):
         action="store_true",
         help="Não remove as unidades SEI de H.264/HEVC (inclui dados HDR)",
     )
+    ap.add_argument(
+        "--manter-legendas",
+        action="store_true",
+        help="Mantém as faixas de legenda (podem conter GPS e dados da câmera)",
+    )
+    ap.add_argument(
+        "--nomes-neutros",
+        action="store_true",
+        help="Todas as saídas viram arquivo-0001.ext, sem os nomes e as pastas originais",
+    )
+    ap.add_argument(
+        "--com-valores",
+        action="store_true",
+        help="Grava no relatório também o conteúdo removido (autor, GPS...), não só os campos",
+    )
     args = ap.parse_args(argv)
     try:
         saida, lote, ignorados = planejar(args.entrada, args.saida)
@@ -107,23 +157,29 @@ def main(argv=None):
         return 2
     arquivos = {}
     falhas = 0
-    for origem, rel in lote:
+    nomes = nomear([rel for _, rel in lote], "arquivo", args.nomes_neutros)
+    for (origem, rel), nome in zip(lote, nomes, strict=True):
         try:
+            (saida / nome).parent.mkdir(parents=True, exist_ok=True)
             r = limpar_arquivo(
                 origem,
-                saida / rel,
+                saida / nome,
                 recodificar=args.recodificar,
                 remover_sei=not args.manter_sei,
+                manter_legendas=args.manter_legendas,
+                valores=args.com_valores,
             )
         except Exception as exc:  # noqa: BLE001 - um arquivo ruim não interrompe o lote
             falhas += 1
-            msg = _sem_caminhos_absolutos(str(exc), origem, saida / rel, saida, rel)
+            msg = _sem_caminhos_absolutos(str(exc), origem, saida / nome, saida, rel)
             arquivos[str(rel)] = {"ok": False, "erro": f"{type(exc).__name__}: {msg}"}
             print(f"ERRO   {_imprimivel(rel)}: {_imprimivel(msg)}")
             continue
-        arquivos[str(rel)] = r
+        arquivos[str(rel)] = {"saida": str(nome), **r}
         falhas += not r["ok"]
         print(_linha(rel, r))
+        if nome != rel:
+            print(f"       nome trocado: {_imprimivel(rel)} -> {nome}")
     for rel in ignorados:
         print(f"IGNORADO {_imprimivel(rel)}")
     resumo = {

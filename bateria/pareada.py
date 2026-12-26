@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
 from multiprocessing import get_context
@@ -14,11 +14,12 @@ from PIL import Image
 
 from semrastro import detectores
 from semrastro.arquivos import publicar, publicar_json
-from semrastro.experimentos import amostras, medir, nova_execucao, referencia
+from semrastro.experimentos import amostras, nova_execucao, referencia
 from semrastro.percepcao import META_LPIPS, META_SSIM, REDE, atende_metas, lpips
 from semrastro.pipeline import CEGO, COMPLETO
 from semrastro.plugins.garantido import Cego
 
+from . import ressincronizar as rs
 from .assinatura import ARQUIVOS
 from .prova import (
     FAMILIAS,
@@ -29,6 +30,8 @@ from .prova import (
     consolidar,
     entrada_valida,
     fonte_rgb,
+    processar,
+    referencia_pipeline,
     sinal,
 )
 
@@ -58,6 +61,13 @@ class Caso:
     fonte: Path
     pasta: Path
     registro: dict
+    etapas: tuple = COMPLETO
+    # Provas antigas não gravavam parâmetros: a geometria vinha do conteúdo da entrada.
+    parametros: dict | None = field(default=None)
+
+    def referencia(self):
+        """Referência de qualidade do pipeline: a entrada com a mesma geometria."""
+        return referencia_pipeline(self.entrada(), self.etapas, self.parametros)
 
     def entrada(self):
         return _png(self.pasta / "entrada.png", self.registro["entrada_sha256"])
@@ -81,6 +91,11 @@ def _protocolo(protocolo):
         and protocolo["rejeitar_mensagem_invertida"] is True
         and protocolo["pesos_stable_signature"] == ARQUIVOS,
         "Protocolo incompatível",
+    )
+    _exigir(
+        tuple(protocolo.get("etapas", COMPLETO)) in (COMPLETO, CEGO)
+        and protocolo.get("versao_carga", 1) in (1, 2),
+        "A pareada compara a difusão: use uma prova no modo completo ou cego",
     )
     fontes = protocolo["fontes"]
     for chave in ("arquivo", "sha256", "sha256_rgb512"):
@@ -114,7 +129,16 @@ def carregar(prova, fontes):
             _exigir(linha == _ler(pasta / "resultado.json"), "Resultado individual divergente")
             _exigir(linha["entrada_sha256"] not in entradas, "Entrada repetida")
             entradas.add(linha["entrada_sha256"])
-            casos.append(Caso(familia, fonte, pasta, linha))
+            casos.append(
+                Caso(
+                    familia,
+                    fonte,
+                    pasta,
+                    linha,
+                    tuple(protocolo.get("etapas", COMPLETO)),
+                    linha.get("parametros"),
+                )
+            )
         grupos[familia] = consolidar(linhas)
     _exigir(
         grupos == resumo["grupos"] and resumo["codigo_saida"] == codigo_saida(grupos, []),
@@ -137,12 +161,14 @@ def _iniciar_cpu(threads):
 def _processar_cpu(caso, destino):
     marcada = caso.entrada()
     gpu = caso.saida_cuda()
-    resultado, medicao = medir(marcada, COMPLETO)
+    resultado, medicao = processar(marcada, caso.etapas, caso.parametros)
     publicar(destino / "saida.png", resultado.png)
     cpu = _png(destino / "saida.png", medicao["saida_sha256"])
+    # A mesma referência do pipeline: com dessincronizar, a entrada já girada.
+    ref = caso.referencia()
     medicao.update(
         entrada_sha256=caso.registro["entrada_sha256"],
-        lpips_cpu={"cpu": lpips(marcada, cpu), "cuda": lpips(marcada, gpu)},
+        lpips_cpu={"cpu": lpips(ref, cpu), "cuda": lpips(ref, gpu)},
     )
     publicar_json(destino / "resultado.json", medicao)
     return medicao
@@ -171,19 +197,39 @@ def _reler(img):
     return leituras
 
 
-def _conferir(entrada, saida, medida, lp_cpu, dispositivo, prova, bits):
+def _conferir(
+    entrada,
+    saida,
+    medida,
+    lp_cpu,
+    dispositivo,
+    prova,
+    bits,
+    referencia=None,
+    ressinc=None,
+    parametros=None,
+):
+    """Confere o relatório contra medidas refeitas.
+
+    referencia é a imagem contra a qual o pipeline mediu SSIM e LPIPS (com
+    dessincronizar, a entrada já girada). Sem ela, vale a própria entrada.
+    ressinc, quando dado, é (Ressincronizador, limiar do nulo gravado na prova)
+    e reprova a saída cuja busca em grade supera esse limiar. parametros são
+    os do caso, gravados na prova (por exemplo a semente da difusão).
+    """
+    referencia = entrada if referencia is None else referencia
     rel = medida["relatorio"]
     q = rel["qualidade"]
     etapa = next((e for e in rel["etapas"] if e["plugin"] == "cego"), {})
     _exigir(
         tuple(e["plugin"] for e in rel["etapas"]) in (COMPLETO, CEGO)
         and etapa["versao"] == Cego.versao
-        and etapa["parametros"] == Cego.parametros
+        and etapa["parametros"] == {**Cego.parametros, **(parametros or {}).get("cego", {})}
         and q["rede_lpips"] == REDE,
         "Modo ou versão divergente",
     )
-    ssim = detectores.qualidade(entrada, saida)["ssim"]
-    lp_gpu = lpips(entrada, saida)
+    ssim = detectores.qualidade(referencia, saida)["ssim"]
+    lp_gpu = lpips(referencia, saida)
     local = lp_cpu if dispositivo == "cpu" else lp_gpu
     _exigir(
         abs(q["ssim"] - ssim) < 1e-9
@@ -209,6 +255,13 @@ def _conferir(entrada, saida, medida, lp_cpu, dispositivo, prova, bits):
         "Leitura DWT inconclusiva ou divergente",
     )
     depois = prova.conferir(saida, bits)
+    ressincronizado = None
+    if ressinc is not None:
+        leitor, limiar = ressinc
+        ressincronizado = leitor.buscar(prova.familia, saida, bits)
+        ressincronizado.update(
+            limiar_nulo=limiar, detectada=ressincronizado["estatistica"] > limiar
+        )
     leituras = _reler(saida)
     tm_cpu = leitores["cpu"] or any(any(v) for k, v in leituras.items() if k.startswith("cpu"))
     tm_gpu = leitores.get("cuda", False) or any(leituras["cuda"])
@@ -220,6 +273,7 @@ def _conferir(entrada, saida, medida, lp_cpu, dispositivo, prova, bits):
         and rel["arquivo_final"]["limpo"]
         and rel["estado"] == "processado_sem_confirmacao"
         and not sinal(depois)
+        and not (ressincronizado and ressincronizado["detectada"])
         and not tm_cpu
         and not tm_gpu
         and dwt["estado"] == "nao_detectado"
@@ -228,6 +282,7 @@ def _conferir(entrada, saida, medida, lp_cpu, dispositivo, prova, bits):
         processamento=dispositivo,
         sha256_saida=medida["saida_sha256"],
         depois=depois,
+        ressincronizado=ressincronizado,
         releituras=leituras,
         trustmark_cpu=tm_cpu,
         trustmark_gpu=tm_gpu,
@@ -246,7 +301,12 @@ def _conferir(entrada, saida, medida, lp_cpu, dispositivo, prova, bits):
     )
 
 
-def conferir(caso, destino, cpu, ensaio, semente):
+def _mesma_leitura(nova, registrada):
+    """Leituras novas podem ter campos a mais (valores-p) do que provas antigas."""
+    return set(registrada) <= set(nova) and all(nova[k] == v for k, v in registrada.items())
+
+
+def conferir(caso, destino, cpu, ensaio, semente, versao_carga=1, leitor=None):
     gpu = caso.registro
     original = fonte_rgb(caso.fonte)
     _exigir(
@@ -254,11 +314,20 @@ def conferir(caso, destino, cpu, ensaio, semente):
         and sha256(original.tobytes()).hexdigest() == gpu["sha256_rgb512"],
         "Fonte alterada",
     )
-    bits = carga(semente, caso.familia, gpu["sha256"])
+    bits = carga(semente, caso.familia, gpu["sha256"], versao_carga)
     entrada = caso.entrada()
+    referencia_q = caso.referencia()
     controle = ensaio.conferir(original, bits)
     antes = ensaio.conferir(entrada, bits)
-    _exigir(antes == gpu["antes"] and controle == gpu["controle"], "Controles divergentes")
+    _exigir(
+        _mesma_leitura(antes, gpu["antes"]) and _mesma_leitura(controle, gpu["controle"]),
+        "Controles divergentes",
+    )
+    registrado = gpu.get("ressincronizado")
+    ressinc = None
+    if registrado is not None:
+        _exigir(leitor is not None, "A prova usou ressincronização: informe a grade")
+        ressinc = (leitor, registrado["limiar_nulo"])
     valida = entrada_valida(antes, controle)
     _exigir(valida == gpu["valida"], "Validade da entrada divergente")
     _exigir(cpu["entrada_sha256"] == gpu["entrada_sha256"], "O par usa entradas diferentes")
@@ -278,11 +347,27 @@ def conferir(caso, destino, cpu, ensaio, semente):
             detectores.verificar_arquivo(caminho.read_bytes())["limpo"], "PNG de saída inválido"
         )
         item = _conferir(
-            entrada, saida, medida, cpu["lpips_cpu"][dispositivo], dispositivo, ensaio, bits
+            entrada,
+            saida,
+            medida,
+            cpu["lpips_cpu"][dispositivo],
+            dispositivo,
+            ensaio,
+            bits,
+            referencia_q,
+            ressinc,
+            caso.parametros,
         )
         item["aprovada"] = item["aprovada"] and valida
         if dispositivo == "cuda":
-            _exigir(item["depois"] == gpu["depois"], "Releitura da família divergente")
+            _exigir(
+                _mesma_leitura(item["depois"], gpu["depois"]), "Releitura da família divergente"
+            )
+            if registrado is not None:
+                _exigir(
+                    item["ressincronizado"]["estatistica"] == registrado["estatistica"],
+                    "Ressincronização divergente",
+                )
             item["aprovada"] = item["aprovada"] and gpu["atingiu_criterio"]
         par[dispositivo] = item
     par["aprovada"] = par["cpu"]["aprovada"] and par["cuda"]["aprovada"]
@@ -340,6 +425,9 @@ def main():
             protocolo=protocolo,
         ),
     )
+    config_rs = protocolo.get("ressincronizacao")
+    leitor = rs.Ressincronizador(config_rs["grade"], args.processos) if config_rs else None
+    versao_carga = protocolo.get("versao_carga", 1)
     pares = []
     with ProcessPoolExecutor(
         max_workers=args.processos,
@@ -356,7 +444,7 @@ def main():
             cpu = futuro.result()
             if ensaio is None or ensaio.familia != caso.familia:
                 ensaio = Ensaio(caso.familia, args.modelos)
-            par = conferir(caso, destino, cpu, ensaio, protocolo["semente"])
+            par = conferir(caso, destino, cpu, ensaio, protocolo["semente"], versao_carga, leitor)
             pares.append(par)
             print(
                 len(pares),
@@ -367,6 +455,8 @@ def main():
                 "excluída" if not par["valida"] else "aprovada" if par["aprovada"] else "pendente",
                 flush=True,
             )
+    if leitor:
+        leitor.fechar()
     resumo = resumo_pares(pares, protocolo["familias"])
     publicar_json(pasta / "pares.json", pares)
     publicar_json(pasta / "resumo.json", resumo)

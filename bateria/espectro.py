@@ -1,7 +1,7 @@
 """Marca de espalhamento espectral na DCT da luminância (estilo Cox et al.).
 
-Família própria da prova, escrita depois de congelado o modo cego. Ela nunca
-entrou na calibração e serve para medir o comportamento diante de uma marca
+Família própria da prova, escrita depois de congelado o modo cego (0.3.12). Ela
+orientou a escolha da dessincronização na 0.4.0, então não mede mais uma marca
 desconhecida. Cada bit é espalhado em muitos coeficientes de frequência média
 por uma sequência pseudoaleatória de chave fixa; a leitura é cega, por
 correlação com a mesma sequência.

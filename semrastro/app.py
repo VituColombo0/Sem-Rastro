@@ -99,11 +99,30 @@ def esperar_pronto(base, limite=TEMPO_PRONTO, intervalo=0.25, abortar=None):
     return None
 
 
-def avisos_host(host, token=None):
-    """Mensagens de segurança para quem expõe a API fora do localhost."""
+def hosts_nao_locais(hosts_extras):
+    """Nomes de SEMRASTRO_HOSTS que não são do próprio computador (ex.: nome de túnel)."""
+    nomes = [h.strip().lower() for h in (hosts_extras or "").split(",") if h.strip()]
+    return [h for h in nomes if not (eh_local(h) or h.endswith(".localhost"))]
+
+
+def avisos_host(host, token=None, hosts_extras=None):
+    """Mensagens de segurança para quem expõe a API fora do localhost.
+
+    Também avisa do caso do proxy reverso ou túnel local (nginx, cloudflared): eles
+    falam com a API pelo 127.0.0.1, então sem SEMRASTRO_TOKEN todo pedido parece local,
+    e pôr o nome público em SEMRASTRO_HOSTS abre POST /limpar para quem alcança o nome.
+    """
+    avisos = []
+    externos = hosts_nao_locais(hosts_extras)
+    if externos and not token:
+        avisos.append(
+            f"Atenção: SEMRASTRO_HOSTS aceita {', '.join(externos)} sem SEMRASTRO_TOKEN. "
+            "Atrás de proxy reverso ou túnel local, todo pedido chega como 127.0.0.1 e a "
+            "API fica aberta para quem alcança esse nome. Defina SEMRASTRO_TOKEN."
+        )
     if eh_local(host):
-        return []
-    avisos = [
+        return avisos
+    avisos += [
         f"Atenção: a API vai aceitar conexões de outras máquinas em {host}.",
         "Fora do localhost, toda requisição precisa do cabeçalho "
         "'Authorization: Bearer <SEMRASTRO_TOKEN>'.",
@@ -176,7 +195,7 @@ def _anunciar(base, abrir, limite, parar):
 
 def main(argv=None):
     args = ler_argumentos(argv)
-    for aviso in avisos_host(args.host, os.getenv("SEMRASTRO_TOKEN")):
+    for aviso in avisos_host(args.host, os.getenv("SEMRASTRO_TOKEN"), os.getenv("SEMRASTRO_HOSTS")):
         print(aviso, file=sys.stderr, flush=True)
     try:
         import uvicorn

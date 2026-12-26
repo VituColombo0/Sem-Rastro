@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import secrets
 from threading import Lock
 from typing import ClassVar
 
@@ -71,7 +72,10 @@ class Regeneracao(Plugin):
         "modelo": "stabilityai/sd-turbo",
         "forca": 0.12,
         "passos": 4,
-        "semente": 0,
+        # None: semente sorteada a cada chamada e não registrada (um ruído latente
+        # fixo seria o mesmo em toda imagem do mesmo tamanho). Informe um inteiro
+        # para repetir uma execução.
+        "semente": None,
         "max_lado": 1024,
     }
 
@@ -103,7 +107,8 @@ class Regeneracao(Plugin):
             _PIPE[chave] = modelo
         pipe = _PIPE[chave]
         x = img.convert("RGB").resize(tamanho, Image.Resampling.LANCZOS)
-        g = torch.Generator(pipe.device).manual_seed(p["semente"])
+        semente = secrets.randbits(63) if p["semente"] is None else p["semente"]
+        g = torch.Generator(pipe.device).manual_seed(semente)
         out = (
             pipe(
                 prompt="",

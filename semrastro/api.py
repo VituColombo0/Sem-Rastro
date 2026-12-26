@@ -296,7 +296,11 @@ def _processar(dados, etapas, params):
     try:
         with Image.open(io.BytesIO(dados), formats=FORMATOS) as img:
             validar(img, MAX_PIXELS)
-            img.load()
+            try:
+                img.load()
+            except RuntimeError as exc:
+                # O pillow_heif recusa assim um HEIC cujo fluxo contradiz o cabeçalho.
+                raise ValueError("Imagem malformada") from exc
             formato = img.format
             try:
                 if _aceita_originais(executar):
